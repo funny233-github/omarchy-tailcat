@@ -203,7 +203,9 @@ BarWidget {
   // --- QR ----------------------------------------------------------------
 
   function syncQr() {
-    var target = root.running ? root.address : root.externalAddress
+    // liveAddress, not externalAddress: a stale session file still holds the
+    // last address it was written with, and the code for it is worth nothing.
+    var target = root.liveAddress
     if (target === root.qrAddress) return
     root.qrAddress = target
     root.qrSize = 0
@@ -239,6 +241,9 @@ BarWidget {
   onAddressChanged: syncQr()
   onExternalAddressChanged: syncQr()
   onRunningChanged: syncQr()
+  // The session file going stale is a state change of its own: nothing else
+  // fires when the last write ages out.
+  onExternalLiveChanged: syncQr()
 
   // --- processes and state -----------------------------------------------
 
