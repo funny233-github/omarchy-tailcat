@@ -14,13 +14,26 @@ set -euo pipefail
 
 cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
-qmllint=${QMLLINT:-$(command -v qmllint || true)}
+# Qt 5 ships a qmllint too, with a different grammar: it rejects
+# `pragma ComponentBehavior` and takes flags Qt 6's does not (-U). Prefer Qt 6's
+# binary by path, then whatever PATH offers, and refuse a Qt 5 one outright.
+qmllint=${QMLLINT:-}
 if [[ -z $qmllint ]]; then
-  for candidate in /usr/lib/qt6/bin/qmllint /usr/lib/qt6/bin/qmllint6; do
-    [[ -x $candidate ]] && qmllint=$candidate && break
+  for candidate in /usr/lib/qt6/bin/qmllint "$(command -v qmllint || true)"; do
+    [[ -n $candidate && -x $candidate ]] && qmllint=$candidate && break
   done
 fi
 [[ -n $qmllint ]] || { echo "lint: qmllint not found (pacman -S qt6-declarative)" >&2; exit 127; }
+
+version=$("$qmllint" --version 2>/dev/null || true)
+case $version in
+  *" 6."*) ;;
+  *)
+    echo "lint: $qmllint reports \"${version:-no version}\"; Qt 6's qmllint is needed." >&2
+    echo "lint: try QMLLINT=/usr/lib/qt6/bin/qmllint scripts/lint" >&2
+    exit 2
+    ;;
+esac
 
 # The shell imports its own modules as qs.Commons / qs.Ui, so the import root has
 # to be a directory that contains a `qs` pointing at the shell directory.
