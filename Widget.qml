@@ -50,6 +50,11 @@ BarWidget {
   property string error: ""
   property string lastLine: ""
   property bool copied: false
+  // Set while a stop is in flight, so its exit code is not reported as a crash.
+  property bool stopping: false
+  // Set once this run has printed an address: a session that worked and then
+  // ended is a normal end, not a failure.
+  property bool producedAddress: false
 
   readonly property bool showingQr: qrSize > 0
   // A session started from the terminal counts too: the wrapper records it in
@@ -119,6 +124,8 @@ BarWidget {
     error = ""
     lastLine = ""
     address = ""
+    stopping = false
+    producedAddress = false
     var command
     try {
       command = argvForRun()
@@ -134,7 +141,9 @@ BarWidget {
   }
 
   function stop() {
-    if (runner.running) runner.running = false
+    if (!runner.running) return
+    stopping = true
+    runner.running = false
   }
 
   // The wrapper prints the address on stderr; the same handler reads both
@@ -145,15 +154,20 @@ BarWidget {
     var found = Model.extractAddress(text)
     if (found === "" || found === root.address) return
     console.log("[tailcat] address: " + found)
+    root.producedAddress = true
     root.address = found
     root.syncQr()
   }
 
   function onRunnerExited(exitCode) {
     console.log("[tailcat] exited: " + exitCode + (lastLine !== "" ? " (" + lastLine + ")" : ""))
+    var deliberate = root.stopping
+    var worked = root.producedAddress
+    root.stopping = false
+    root.producedAddress = false
     running = false
     address = ""
-    if (root.qrAddress === "" && root.error === "" && root.externalAddress === "") {
+    if (!deliberate && !worked && root.qrAddress === "" && root.error === "" && root.externalAddress === "") {
       error = root.lastLine !== "" ? root.lastLine : strings.t("widget.failedWith").arg(exitCode)
       // Omarchy puts mise's wrappers first on PATH; outside an activated
       // session they fail with a bare "mise ERROR", which says nothing about
@@ -161,6 +175,9 @@ BarWidget {
       if (/mise/i.test(root.lastLine)) error += " · " + strings.t("widget.miseHint")
     }
     syncQr()
+    // The wrapper removes the session file in its own exit path, which may land
+    // just after this: re-read so the icon stops claiming a live session.
+    Qt.callLater(function() { sessionFile.reload() })
   }
 
   // --- QR ----------------------------------------------------------------
@@ -169,12 +186,19 @@ BarWidget {
     var target = root.running ? root.address : root.externalAddress
     if (target === root.qrAddress) return
     root.qrAddress = target
-    root.qrRows = []
     root.qrSize = 0
+    root.qrRows = []
     root.copied = false
     if (target === "") return
     matrixProc.command = ["/bin/bash", root.pluginDir + "/bin/omarchy-tailcat-qr", "--matrix", target]
     matrixProc.running = true
+  }
+
+  // A delegate can be evaluated while the matrix is being replaced, so read
+  // defensively instead of trusting the row to be there.
+  function moduleOn(row, column) {
+    var line = root.qrRows[row]
+    return typeof line === "string" && line.charAt(column) === "1"
   }
 
   function applyMatrix(raw) {
@@ -264,7 +288,7 @@ BarWidget {
           x: (parent.width - width) / 2
           y: (parent.height - height) / 2
           iconSize: button.iconSize
-          color: root.sessionLive ? (root.bar ? root.bar.urgent : Commons.Color.urgent) : root.foreground
+          color: root.sessionLive ? Commons.Color.accent : root.foreground
           opacity: root.sessionLive ? 1.0 : 0.7
         }
       }
@@ -395,7 +419,7 @@ BarWidget {
 
                 width: qrCanvas.moduleSize
                 height: qrCanvas.moduleSize
-                color: root.qrRows[matrixRow].charAt(matrixColumn) === "1" ? root.foreground : "transparent"
+                color: root.moduleOn(matrixRow, matrixColumn) ? root.foreground : "transparent"
               }
             }
           }

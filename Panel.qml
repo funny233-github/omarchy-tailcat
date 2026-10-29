@@ -64,8 +64,8 @@ Item {
     root.command = payload.command !== undefined ? String(payload.command) : ""
     root.copied = false
     root.error = ""
-    root.qrRows = []
     root.qrSize = 0
+    root.qrRows = []
     root.loading = false
     root.pendingAddress = ""
 
@@ -91,8 +91,8 @@ Item {
     if (matrixProc.running) matrixProc.running = false
     root.address = ""
     root.command = ""
-    root.qrRows = []
     root.qrSize = 0
+    root.qrRows = []
     root.error = ""
     root.loading = false
     root.copied = false
@@ -116,13 +116,20 @@ Item {
       return
     }
     root.address = address
-    root.qrRows = []
     root.qrSize = 0
+    root.qrRows = []
     root.error = ""
     root.loading = true
     // Through bash so a checkout that lost the executable bit still works.
     matrixProc.command = ["/bin/bash", root.pluginDir + "/bin/omarchy-tailcat-qr", "--matrix", address]
     matrixProc.running = true
+  }
+
+  // A delegate can be evaluated while the matrix is being replaced, so read
+  // defensively instead of trusting the row to be there.
+  function moduleOn(row, column) {
+    var line = root.qrRows[row]
+    return typeof line === "string" && line.charAt(column) === "1"
   }
 
   function applyMatrix(raw) {
@@ -169,8 +176,8 @@ Item {
       }
       if (!root.opened) return
       if (exitCode !== 0 || root.qrSize === 0) {
-        root.qrRows = []
         root.qrSize = 0
+        root.qrRows = []
         if (root.error === "") root.error = strings.t("panel.qrFailed")
       }
     }
@@ -267,7 +274,7 @@ Item {
 
                   width: qrCanvas.moduleSize
                   height: qrCanvas.moduleSize
-                  color: root.qrRows[matrixRow].charAt(matrixColumn) === "1" ? "#111111" : "transparent"
+                  color: root.moduleOn(matrixRow, matrixColumn) ? "#111111" : "transparent"
                 }
               }
             }
