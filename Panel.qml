@@ -121,7 +121,7 @@ Item {
     root.error = ""
     root.loading = true
     // Through bash so a checkout that lost the executable bit still works.
-    matrixProc.command = ["bash", root.pluginDir + "/bin/omarchy-tailcat-qr", "--matrix", address]
+    matrixProc.command = ["/bin/bash", root.pluginDir + "/bin/omarchy-tailcat-qr", "--matrix", address]
     matrixProc.running = true
   }
 

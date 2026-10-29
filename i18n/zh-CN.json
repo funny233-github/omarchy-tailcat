@@ -20,5 +20,6 @@
   "widget.copyHint": "点击地址即可复制",
   "widget.copied": "已复制到剪贴板",
   "widget.externalHint": "这个会话是在终端里启动的，请到那边停止。",
-  "widget.idleHint": "点「启动」运行 tailcat；它一旦打印地址，二维码就出现在这里。"
+  "widget.idleHint": "点「启动」运行 tailcat；它一旦打印地址，二维码就出现在这里。",
+  "widget.miseHint": "tailcat 被 mise 包装器挡住了：把 command 设成真正的二进制路径。"
 }

@@ -72,6 +72,10 @@ BarWidget {
     directory: Qt.resolvedUrl("i18n")
   }
 
+  // The shell's PATH decides which tailcat the popup finds, and it is not the
+  // terminal's PATH. Logging it once makes a mise/shim mismatch visible.
+  Component.onCompleted: console.log("[tailcat] PATH=" + Quickshell.env("PATH"))
+
   // --- panel -------------------------------------------------------------
 
   function openPanel() {
@@ -103,7 +107,7 @@ BarWidget {
   function argvForRun() {
     var argv
     if (root.commandSetting !== "") argv = root.commandSetting.split(/\s+/)
-    else argv = ["bash", root.pluginDir + "/bin/omarchy-tailcat", "--qr=off"]
+    else argv = ["/bin/bash", root.pluginDir + "/bin/omarchy-tailcat", "--qr=off"]
 
     var extra = String(argsField.text || "").trim()
     if (extra !== "") argv = argv.concat(extra.split(/\s+/))
@@ -151,6 +155,10 @@ BarWidget {
     address = ""
     if (root.qrAddress === "" && root.error === "" && root.externalAddress === "") {
       error = root.lastLine !== "" ? root.lastLine : strings.t("widget.failedWith").arg(exitCode)
+      // Omarchy puts mise's wrappers first on PATH; outside an activated
+      // session they fail with a bare "mise ERROR", which says nothing about
+      // what to do next.
+      if (/mise/i.test(root.lastLine)) error += " · " + strings.t("widget.miseHint")
     }
     syncQr()
   }
@@ -165,7 +173,7 @@ BarWidget {
     root.qrSize = 0
     root.copied = false
     if (target === "") return
-    matrixProc.command = ["bash", root.pluginDir + "/bin/omarchy-tailcat-qr", "--matrix", target]
+    matrixProc.command = ["/bin/bash", root.pluginDir + "/bin/omarchy-tailcat-qr", "--matrix", target]
     matrixProc.running = true
   }
 

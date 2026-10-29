@@ -61,7 +61,7 @@ USAGE
 # A plugin checkout is normally executable, but a hand-copied one may not be:
 # fall back to running the helper through bash rather than failing mysteriously.
 run_helper() {
-  if [[ -x $helper ]]; then "$helper" "$@"; else bash "$helper" "$@"; fi
+  if [[ -x $helper ]]; then "$helper" "$@"; else /bin/bash "$helper" "$@"; fi
 }
 
 qr_mode=$TAILCAT_QR_MODE
@@ -100,28 +100,50 @@ case "$qr_mode" in
     ;;
 esac
 
+# mise puts its command wrappers and shims at the front of Omarchy's PATH.
+# Those exist to re-exec a tool with mise's environment, and outside an
+# activated session they fail with "mise ERROR". A real binary further along
+# PATH works from anywhere, so prefer one when it is there.
+is_mise_wrapper() {
+  case $1 in
+    */mise/command-wrappers/bin/* | */mise/shims/*) return 0 ;;
+  esac
+  return 1
+}
+
 # Resolve the real tailcat. A bare name goes through PATH, but a path that
 # points back at this wrapper (a symlink or an alias installed as "tailcat")
 # would recurse forever, so those are skipped.
 real_tailcat() {
-  local candidate=$1 resolved
+  local candidate=$1 self raw resolved
+  local -a candidates=()
+  self=$(readlink -f -- "${BASH_SOURCE[0]}")
+
   if [[ $candidate == */* ]]; then
     [[ -x $candidate ]] || return 1
-    resolved=$(readlink -f -- "$candidate")
-    [[ $resolved == "$(readlink -f -- "${BASH_SOURCE[0]}")" ]] && return 1
-    printf '%s' "$resolved"
-    return 0
+    candidates+=("$candidate")
+  else
+    local found
+    while IFS= read -r found; do
+      [[ -n $found ]] && candidates+=("$found")
+    done <<<"$(type -aP -- "$candidate" 2>/dev/null)"
   fi
-  local candidates
-  candidates=$(type -aP -- "$candidate" 2>/dev/null) || return 1
-  while IFS= read -r resolved; do
-    [[ -n $resolved ]] || continue
-    resolved=$(readlink -f -- "$resolved")
-    [[ $resolved == "$(readlink -f -- "${BASH_SOURCE[0]}")" ]] && continue
-    printf '%s' "$resolved"
-    return 0
-  done <<<"$candidates"
-  return 1
+  (( ${#candidates[@]} > 0 )) || return 1
+
+  local fallback=""
+  for raw in "${candidates[@]}"; do
+    [[ -x $raw ]] || continue
+    resolved=$(readlink -f -- "$raw")
+    [[ $resolved == "$self" ]] && continue
+    [[ -n $fallback ]] || fallback=$raw
+    if ! is_mise_wrapper "$raw"; then
+      printf '%s' "$raw"
+      return 0
+    fi
+  done
+  [[ -n $fallback ]] || return 1
+  printf '%s' "$fallback"
+  return 0
 }
 
 if ! bin=$(real_tailcat "$tailcat_bin"); then

@@ -22,5 +22,6 @@
   "widget.copyHint": "Click the address to copy it",
   "widget.copied": "Copied to the clipboard",
   "widget.externalHint": "Started outside the bar; stop it where you started it.",
-  "widget.idleHint": "Press Start to run tailcat. Its address appears here as soon as it prints one."
+  "widget.idleHint": "Press Start to run tailcat. Its address appears here as soon as it prints one.",
+  "widget.miseHint": "A mise wrapper is shadowing tailcat: set command to the real binary's path."
 }
