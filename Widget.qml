@@ -49,7 +49,10 @@ BarWidget {
   readonly property string commandSetting: String(setting("command", "") || "").trim()
 
   property bool opened: false
-  property bool running: false
+  // Read straight off the process: a mirrored boolean is a second copy of a
+  // fact Qt already tracks, and every copy is a chance for the button to
+  // describe a session that is not there.
+  readonly property bool running: runner.running
   property string address: ""
   property string externalAddress: ""
   // Epoch second the session file was last written. A wrapper that is killed
@@ -73,9 +76,11 @@ BarWidget {
   // Set once this run has printed an address: a session that worked and then
   // ended is a normal end, not a failure.
   property bool producedAddress: false
-  // The address this widget's own run printed. The wrapper's session file
-  // outlives a session that was killed outright, and showing that address back
-  // to the user as "still listening" is the one thing this popup must not do.
+  // Every address this widget's own runs have printed, last one first. The
+  // session file can outlive a run that was killed outright, and offering that
+  // address back as "still listening" is the one thing this popup must not do.
+  // Deliberately sticky across Start and Stop: a new run's address is always a
+  // different one, so nothing is missed by keeping it.
   property string ownAddress: ""
 
   readonly property bool showingQr: qrSize > 0
@@ -154,7 +159,6 @@ BarWidget {
     address = ""
     stopping = false
     producedAddress = false
-    ownAddress = ""
     var command
     try {
       command = argvForRun()
@@ -165,7 +169,6 @@ BarWidget {
     runner.command = command
     console.log("[tailcat] starting: " + command.join(" "))
     runner.running = true
-    running = true
     openPanel()
   }
 
@@ -189,7 +192,6 @@ BarWidget {
     // the code on screen, and the file the wrapper may have left behind would
     // keep it there for the whole grace period. ownAddress stays, so that file
     // is recognised as this run's rather than a session someone is still using.
-    running = false
     address = ""
     syncQr()
   }
@@ -214,7 +216,6 @@ BarWidget {
     var worked = root.producedAddress
     root.stopping = false
     root.producedAddress = false
-    running = false
     address = ""
     if (!deliberate && !worked && root.qrAddress === "" && root.error === "" && root.externalAddress === "") {
       error = root.lastLine !== "" ? root.lastLine : strings.t("widget.failedWith").arg(exitCode)
