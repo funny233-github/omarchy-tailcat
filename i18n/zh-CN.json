@@ -1,4 +1,5 @@
 {
+  "panel.title": "Tailcat",
   "panel.scan": "扫描二维码即可连接",
   "panel.copyHint": "点击地址即可复制",
   "panel.copied": "已复制到剪贴板",
@@ -6,20 +7,17 @@
   "panel.loading": "正在生成二维码…",
   "panel.noAddress": "没有可显示的 tailcat 地址",
   "panel.qrFailed": "无法生成二维码",
-  "widget.tooltipIdle": "Tailcat：点击启动，或查看二维码",
-  "widget.statusIdle": "未启动",
+  "widget.title": "Tailcat",
+  "widget.tooltipIdle": "Tailcat：已停止，打开开关即可启动",
+  "widget.statusIdle": "已停止",
   "widget.statusStarting": "启动中…",
   "widget.statusListening": "监听中",
-  "widget.statusExternal": "监听中（来自终端）",
   "widget.statusFailed": "失败",
-  "widget.start": "启动",
-  "widget.stop": "停止",
+  "widget.serve": "服务",
   "widget.argsPlaceholder": "serve 22",
-  "widget.failedWith": "已退出，代码 %1",
+  "widget.failedWith": "systemctl 退出码 %1",
   "widget.qrFailed": "无法生成二维码",
   "widget.copyHint": "点击地址即可复制",
   "widget.copied": "已复制到剪贴板",
-  "widget.externalHint": "这个会话是在终端里启动的，请到那边停止。",
-  "widget.idleHint": "点「启动」运行 tailcat；它一旦打印地址，二维码就出现在这里。",
-  "widget.miseHint": "tailcat 被 mise 包装器挡住了：把 command 设成真正的二进制路径。"
+  "widget.idleHint": "打开「服务」开关后 tailcat 会启动；它一打印地址，二维码就出现在这里。"
 }

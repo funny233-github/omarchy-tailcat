@@ -81,16 +81,18 @@ ln -sfn ~/.config/omarchy/plugins/local.tailcat/bin/omarchy-tailcat ~/.local/bin
 
 ## 顶栏图标
 
-图标本身就是那个「应用」：点开是一个弹窗，里面是参数输入框、**启动**按钮，以及
+图标就是那个「应用」：点开是一个弹窗，里面是参数输入框、**服务**开关，以及
 tailcat 打印地址后出现的二维码。
 
-1. 点图标 → 弹窗打开，处于未启动状态。
-2. 参数框默认是 `serve 22`，把这台机器的 sshd 通过隧道暴露出来；改成你要的，按
-   **启动**。留空同样等于 `serve 22`——真想不带任何参数跑（普通接收端），改 `command`：
-   `omarchy bar set local.tailcat command /完整路径/tailcat`。
-3. tailcat 起来，状态从「启动中…」变成「监听中」，地址变成二维码显示在下面，
-   地址本身可以点击复制。
-4. **停止**结束会话。关掉弹窗不影响运行——图标保持强调色，悬浮显示地址。
+1. 点图标 → 弹窗打开，开关处于关闭状态。
+2. 参数框默认 `serve 22`，把这台机器的 sshd 通过隧道暴露出来；改成你要的。离开
+   输入框时会保存，服务下次启动时读取。
+3. 打开「服务」开关。开关驱动 `systemctl --user start omarchy-tailcat`；状态从
+   「启动中…」变成「监听中」，地址变成二维码显示在下面，地址本身可点击复制。
+4. 关掉开关就停止 unit。关弹窗不影响运行——服务一直在，图标保持强调色。
+
+开关显示的是 systemd 的回答（`systemctl --user is-active`），不是这个弹窗"请求"的
+状态，所以 shell 重载也不会让它谎称有会话在跑。
 
 参数框就是插件的 `args` 设置，会记住：
 
@@ -98,27 +100,6 @@ tailcat 打印地址后出现的二维码。
 omarchy bar set local.tailcat args "serve 22"
 omarchy bar get local.tailcat args
 ```
-
-想换个完整命令而不是自带包装脚本，设 `command`（留空 = 运行
-`bin/omarchy-tailcat --qr=off`，把二维码留在弹窗里而不是弹浮层）：
-
-```bash
-omarchy bar set local.tailcat command "/usr/local/bin/tailcat serve all"
-```
-
-在终端里启动的会话这里也能看到：包装脚本把地址写进
-`~/.local/state/omarchy-tailcat/session`，图标亮起，弹窗把它渲染成二维码并标注
-「监听中（来自终端）」。
-
-图标和浮层是同一个插件的两个面，仍然由 `shell.json` 决定启用状态。如果你不想要
-图标，把插件挂在别处即可，否则浮层也会跟着被禁用：
-
-```json
-{ "plugins": [ { "id": "local.tailcat" } ] }
-```
-
-挪位置用 `omarchy bar move local.tailcat --section left`，去掉图标用 `omarchy bar` 或
-设置里的 Plugins 页面。
 
 ## 配置
 
@@ -232,7 +213,8 @@ ssh -p 2222 127.0.0.1
 
 ```bash
 mise which tailcat                                    # 打印真实路径
-omarchy bar set local.tailcat command "$(mise which tailcat) serve 20"
+echo 'TAILCAT_BIN='"$(mise which tailcat)" >> ~/.config/omarchy-tailcat/config
+systemctl --user restart omarchy-tailcat
 ```
 
 终端包装脚本用配置表达同一个意思：
@@ -278,17 +260,23 @@ qmllint，目标是零 warning。Qt 5 自带一个同名 `qmllint`，两者不�
   分组对象声明成 `QtObject`，对它取成员静态检查不了；而它背后调用的 token 函数是
   有类型的，返回值完全一样。顶栏 facade 同理，走 `Model.barValue()`。
 
-## 图标为什么会自己熄灭
+## 进程归谁管
 
-顶栏图标靠会话文件（`$XDG_STATE_HOME/omarchy-tailcat/session`）判断"有没有人在听"，
-文件里带着它最后一次被刷新的时间——tailcat 活着时包装脚本每 5 秒重写一次。图标只认
-20 秒以内的写入，于是：
+归 systemd，通过 `systemctl --user`：
 
-- 包装脚本被直接杀掉（SIGKILL、终端崩了、shell 重载）就不会再刷新，图标 20 秒内自己熄灭；
-- 真的在监听的会话会一直刷新，只要还能连就一直亮。
+| 问题 | 答案在哪 |
+|---|---|
+| 现在有没有人在听 | `systemctl --user is-active omarchy-tailcat` |
+| 地址是什么 | `$XDG_STATE_HOME/omarchy-tailcat/session`（包装脚本写） |
+| 为什么失败了 | `journalctl --user -u omarchy-tailcat` |
 
-包装脚本现在还接管了 SIGHUP/SIGQUIT：以前关掉终端会让进程结束却不删文件，图标就会
-为一个已经不存在的会话亮着。
+这个分工是刻意的：「在不在跑」只有 unit 能回答，所以图标和开关不可能和事实不一致；
+以前 shell 重载会把会话一起带走，现在也不会了。
+
+```bash
+systemctl --user status omarchy-tailcat     # 现在在干什么
+journalctl --user -u omarchy-tailcat -f     # 它打印了什么
+```
 
 ## 注意
 

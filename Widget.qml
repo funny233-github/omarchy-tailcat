@@ -39,70 +39,40 @@ BarWidget {
 
   // An entry written by an older manifest can carry args:"" — treat that, and a
   // field the user emptied, as "use the default" rather than "run bare tailcat".
-  // Run a different command with no arguments by setting `command`.
+  // The service reads the same setting when the unit starts.
   readonly property string storedArgs: String(setting("args", "") || "").trim()
   readonly property string effectiveArgs: storedArgs !== "" ? storedArgs : defaultArgs
 
-  // A command that replaces the bundled wrapper entirely. Blank (the default)
-  // runs the wrapper with --qr=off, which keeps the code in this popup instead
-  // of spawning the floating overlay.
-  readonly property string commandSetting: String(setting("command", "") || "").trim()
-
   property bool opened: false
-  // Read straight off the process: a mirrored boolean is a second copy of a
-  // fact Qt already tracks, and every copy is a chance for the button to
-  // describe a session that is not there.
-  readonly property bool running: runner.running
+
+  // The only two facts. `serviceActive` comes from systemd, which owns the
+  // process; `address` comes from the file the wrapper writes. Everything the
+  // popup shows is derived from these.
+  property bool serviceActive: false
+  property bool actionPending: false
   property string address: ""
-  property string externalAddress: ""
-  // Epoch second the session file was last written. A wrapper that is killed
-  // outright — a shell reload, a crashed terminal, SIGKILL — never gets to
-  // delete the file, so the file alone does not prove anything is listening.
-  property double sessionStamp: 0
-  // PID of the wrapper that wrote the file, so a session this widget did not
-  // start can still be stopped from here.
-  property int sessionPid: 0
-  // Bumped by the poll timer: Date.now() is not a reactive dependency, so the
-  // freshness check below needs something to re-evaluate on.
-  property int clockTick: 0
   property string qrAddress: ""
   property var qrRows: []
   property int qrSize: 0
   property string error: ""
-  property string lastLine: ""
   property bool copied: false
-  // Set while a stop is in flight, so its exit code is not reported as a crash.
-  property bool stopping: false
-  // Set once this run has printed an address: a session that worked and then
-  // ended is a normal end, not a failure.
-  property bool producedAddress: false
-  // Every address this widget's own runs have printed, last one first. The
-  // session file can outlive a run that was killed outright, and offering that
-  // address back as "still listening" is the one thing this popup must not do.
-  // Deliberately sticky across Start and Stop: a new run's address is always a
-  // different one, so nothing is missed by keeping it.
-  property string ownAddress: ""
 
   readonly property bool showingQr: qrSize > 0
-  // A session started from the terminal counts too: the wrapper records it in
-  // the session file the icon already watches.
-  readonly property int heartbeatGrace: 20
-  readonly property bool externalLive: externalAddress !== ""
-    && externalAddress !== ownAddress
-    && clockTick >= 0
-    && (Date.now() / 1000 - sessionStamp) < heartbeatGrace
-  readonly property string liveAddress: running ? address : (externalLive ? externalAddress : "")
-  readonly property bool sessionLive: running || externalLive
+  // A stale address file must never look like a live session: systemd decides
+  // whether anything is listening, the file only says which address it is.
+  readonly property string liveAddress: serviceActive ? address : ""
+  readonly property bool sessionLive: liveAddress !== ""
 
   readonly property color foreground: Model.barValue(bar, "foreground", Commons.Color.foreground)
   readonly property color dimForeground: Qt.darker(foreground, 1.55)
   readonly property color urgent: Model.barValue(bar, "urgent", Commons.Color.urgent)
   readonly property string fontFamily: Model.barValue(bar, "fontFamily", Style.fontFamily)
 
-  readonly property string statusText: running
-    ? (showingQr ? strings.t("widget.statusListening") : strings.t("widget.statusStarting"))
-    : (error !== "" ? strings.t("widget.statusFailed")
-      : (externalAddress !== "" ? strings.t("widget.statusExternal") : strings.t("widget.statusIdle")))
+  readonly property string statusText: error !== ""
+    ? strings.t("widget.statusFailed")
+    : (serviceActive
+      ? (showingQr ? strings.t("widget.statusListening") : strings.t("widget.statusStarting"))
+      : strings.t("widget.statusIdle"))
 
   Commons.Translations {
     id: strings
@@ -113,19 +83,14 @@ BarWidget {
   // terminal's PATH. Logging it once makes a mise/shim mismatch visible.
   Component.onCompleted: console.log("[tailcat] PATH=" + Quickshell.env("PATH"))
 
-  // Every state the button depends on, in one line. The button is a derived
-  // opinion about three facts, so a click that does nothing has to be readable
-  // from the log alone.
+  // One line per event, because the popup shows a derivation and a toggle that
+  // does nothing has to be readable from the journal alone.
   function snapshot() {
-    return "sessionLive=" + root.sessionLive
-      + " process=" + root.running
-      + " external=" + root.externalLive
+    return "active=" + root.serviceActive
+      + " pending=" + root.actionPending
       + " address=" + (root.address === "" ? "-" : root.address)
-      + " fileAddress=" + (root.externalAddress === "" ? "-" : root.externalAddress)
-      + " filePid=" + root.sessionPid
-      + " fileAge=" + (root.sessionStamp === 0 ? "never" : Math.round(Date.now() / 1000 - root.sessionStamp) + "s")
-      + " ownAddress=" + (root.ownAddress === "" ? "-" : root.ownAddress)
       + " qr=" + (root.qrAddress === "" ? "-" : root.qrAddress)
+      + " error=" + (root.error === "" ? "-" : root.error)
   }
 
   function dbg(what) {
@@ -158,102 +123,59 @@ BarWidget {
     close()
   }
 
-  // --- tailcat -----------------------------------------------------------
+  // --- the service -------------------------------------------------------
 
-  function argvForRun() {
-    var argv
-    if (root.commandSetting !== "") argv = root.commandSetting.split(/\s+/)
-    else argv = ["/bin/bash", root.pluginDir + "/bin/omarchy-tailcat", "--qr=off"]
+  // systemd owns the process: it knows whether the unit is up, kills the whole
+  // cgroup on stop, and gives up after TimeoutStopSec instead of waiting for
+  // tailcat to finish draining. The widget only asks and observes.
+  readonly property string unit: "omarchy-tailcat"
 
-    var extra = String(argsField.text || "").trim()
-    if (extra === "") extra = root.defaultArgs
-    if (extra !== "") argv = argv.concat(extra.split(/\s+/))
-    return argv
+  function runAction(verb) {
+    if (actionPending) return
+    actionPending = true
+    error = ""
+    dbg("systemctl --user " + verb + " " + unit)
+    actionProc.command = ["systemctl", "--user", verb, unit]
+    actionProc.running = true
   }
 
   function start() {
-    if (runner.running) {
-      dbg("start ignored: the process is already running")
-      return
-    }
     error = ""
-    lastLine = ""
-    address = ""
-    stopping = false
-    producedAddress = false
-    var command
-    try {
-      command = argvForRun()
-    } catch (e) {
-      error = String(e)
-      return
-    }
-    runner.command = command
-    dbg("start: " + command.join(" "))
-    runner.running = true
-    dbg("start: runner.running set")
+    runAction("start")
     openPanel()
   }
 
+  // The lever has one job: push systemd the other way.
+  function toggleService() {
+    if (root.actionPending) return
+    if (root.serviceActive) root.stop()
+    else root.start()
+  }
+
   function stop() {
-    dbg("stop clicked")
-    if (runner.running) {
-      stopping = true
-      runner.running = false
-    } else if (root.externalLive) {
-      // A session this widget did not start: the bar is instantiated once per
-      // monitor, and a reload can leave one instance holding a session another
-      // one began. The file names that wrapper, so Stop means the same thing
-      // here as it does there.
-      console.log("[tailcat] stop: SIGTERM to external wrapper pid " + root.sessionPid)
-      if (root.sessionPid > 0) Quickshell.execDetached(["kill", "-TERM", String(root.sessionPid)])
-      externalAddress = ""
-      sessionPid = 0
-      sessionStamp = 0
-    } else {
-      return
-    }
-    // Stop means stop: waiting for the exit before clearing the popup leaves
-    // the code on screen, and the file the wrapper may have left behind would
-    // keep it there for the whole grace period. ownAddress stays, so that file
-    // is recognised as this run's rather than a session someone is still using.
+    error = ""
+    // The address is meaningless the moment the unit is asked to go down.
     address = ""
     syncQr()
+    runAction("stop")
   }
 
-  // The wrapper prints the address on stderr; the same handler reads both
-  // streams so a port banner or a client message cannot be mistaken for it.
-  function handleLine(line) {
-    var text = String(line || "")
-    console.log("[tailcat] line: " + (text.length > 160 ? text.slice(0, 160) + "…" : text))
-    if (text !== "") lastLine = text
-    var found = Model.extractAddress(text)
-    if (found === "" || found === root.address) return
-    console.log("[tailcat] address: " + found)
-    root.producedAddress = true
-    root.ownAddress = found
-    root.address = found
-    root.syncQr()
+  function poll() {
+    if (pollProc.running) return
+    pollProc.running = true
   }
 
-  function onRunnerExited(exitCode) {
-    console.log("[tailcat] exited: " + exitCode + (lastLine !== "" ? " (" + lastLine + ")" : ""))
-    var deliberate = root.stopping
-    var worked = root.producedAddress
-    root.stopping = false
-    root.producedAddress = false
-    address = ""
-    if (!deliberate && !worked && root.qrAddress === "" && root.error === "" && root.externalAddress === "") {
-      error = root.lastLine !== "" ? root.lastLine : strings.t("widget.failedWith").arg(exitCode)
-      // Omarchy puts mise's wrappers first on PATH; outside an activated
-      // session they fail with a bare "mise ERROR", which says nothing about
-      // what to do next.
-      if (/mise/i.test(root.lastLine)) error += " · " + strings.t("widget.miseHint")
+  function onPolled(raw) {
+    var state = String(raw || "").trim()
+    var active = state === "active" || state === "activating" || state === "reloading"
+    if (active !== root.serviceActive) {
+      console.log("[tailcat] service " + (active ? "up" : "down") + " (" + state + ")")
+      root.serviceActive = active
+      if (!active) {
+        root.address = ""
+        syncQr()
+      }
     }
-    syncQr()
-    // The wrapper removes the session file in its own exit path, which may land
-    // just after this: re-read so the icon stops claiming a live session.
-    Qt.callLater(function() { sessionFile.reload() })
   }
 
   // --- QR ----------------------------------------------------------------
@@ -295,21 +217,32 @@ BarWidget {
   }
 
   onAddressChanged: syncQr()
-  onExternalAddressChanged: syncQr()
-  onRunningChanged: syncQr()
-  // The session file going stale is a state change of its own: nothing else
-  // fires when the last write ages out.
-  onExternalLiveChanged: syncQr()
+  onServiceActiveChanged: syncQr()
 
   // --- processes and state -----------------------------------------------
 
+  // is-active prints one word. A failed unit prints "failed", which is still a
+  // reason to show the icon dark and let the user look at the log.
   Process {
-    id: runner
+    id: pollProc
+    command: ["systemctl", "--user", "is-active", root.unit]
+    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.onPolled(text) }
+    stderr: StdioCollector { waitForEnd: true }
+  }
+
+  Process {
+    id: actionProc
     command: []
-    stdout: SplitParser { onRead: function(line) { root.handleLine(line) } }
-    stderr: SplitParser { onRead: function(line) { root.handleLine(line) } }
-    onRunningChanged: console.log("[tailcat] process running -> " + running)
-    onExited: function(exitCode) { root.onRunnerExited(exitCode) }
+    stderr: StdioCollector { waitForEnd: true }
+    onExited: function(exitCode) {
+      root.actionPending = false
+      if (exitCode !== 0) {
+        var why = String(stderr.text || "").trim()
+        root.error = why !== "" ? why : strings.t("widget.failedWith").arg(exitCode)
+        console.log("[tailcat] systemctl failed: " + root.error)
+      }
+      root.poll()
+    }
   }
 
   Process {
@@ -336,29 +269,25 @@ BarWidget {
     onFileChanged: reload()
   }
 
+  // Two polls for two sources: systemd for "is anything listening", the file
+  // for "which address is it". A change in either wakes the popup.
   Timer {
-    // watchChanges cannot see a file that did not exist when the view was
-    // created, which is exactly the idle case, so poll as well. The file is
-    // two short fields.
     interval: 2000
     repeat: true
     running: true
+    triggeredOnStart: true
     onTriggered: {
-      // Drives the freshness check even when the file's contents are unchanged.
-      root.clockTick++
+      root.poll()
       sessionFile.reload()
     }
   }
 
+  // The wrapper writes "address<TAB>command"; the first field is all this
+  // popup needs. Whether that address means anything is systemd's answer.
   function readSession(raw) {
     var line = String(raw || "").split("\n")[0]
     var fields = line.split("\t")
-    // address, pid, epoch, command. A file written before the timestamp
-    // existed only has the first two fields, and its age is unknowable, so it
-    // is treated as stale: a wrong icon is worse than a missing one.
-    externalAddress = fields.length > 0 ? fields[0].trim() : ""
-    sessionPid = fields.length > 1 ? Number(fields[1]) || 0 : 0
-    sessionStamp = fields.length > 2 ? Number(fields[2]) || 0 : 0
+    address = fields.length > 0 ? fields[0].trim() : ""
   }
 
   // --- bar icon ----------------------------------------------------------
@@ -456,11 +385,11 @@ BarWidget {
             font.pixelSize: Style.fontToken("body-small", 11)
             verticalPadding: Style.spacingToken("input-padding-y", 7)
 
-            onAccepted: if (!root.running) root.start()
+            onAccepted: root.toggleService()
             onEditingFinished: {
-              // Persist only while idle: a settings write during a session is a
-              // config reload nobody asked for.
-              if (root.running) return
+              // A write while the unit is up is a config reload nobody asked
+              // for; the new arguments take effect on the next start.
+              if (root.serviceActive) return
               var value = String(text || "").trim()
               if (value === root.storedArgs) return
               Quickshell.execDetached(["omarchy", "bar", "set", "local.tailcat", "args", value])
@@ -468,19 +397,28 @@ BarWidget {
             Keys.onEscapePressed: root.close()
           }
 
-          Button {
-            // The button follows the session, not this widget's own process:
-            // once the icon is lit, Start would only be a lie about what is
-            // listening.
-            text: root.sessionLive ? strings.t("widget.stop") : strings.t("widget.start")
-            bordered: true
-            fontFamily: root.fontFamily
-            fontSize: Style.fontToken("body-small", 11)
-            foreground: root.foreground
-            onClicked: {
-              root.dbg("button clicked, label=" + (root.sessionLive ? "stop" : "start"))
-              if (root.sessionLive) root.stop()
-              else root.start()
+          // The lever: up means the unit is up. It reads systemd's answer, so
+          // it cannot describe a session that is not there.
+          RowLayout {
+            spacing: Style.space(6)
+
+            Text {
+              textFormat: Text.PlainText
+              text: strings.t("widget.serve")
+              color: root.dimForeground
+              font.family: root.fontFamily
+              font.pixelSize: Style.fontToken("caption", 10)
+            }
+
+            ToggleSwitch {
+              checked: root.serviceActive
+              busy: root.actionPending
+              foreground: root.foreground
+              accent: Commons.Color.accent
+              onToggled: {
+                root.dbg("lever flipped, checked=" + root.serviceActive)
+                root.toggleService()
+              }
             }
           }
         }
@@ -550,18 +488,6 @@ BarWidget {
           color: root.copied ? root.foreground : root.dimForeground
           font.family: root.fontFamily
           font.pixelSize: Style.fontToken("caption", 10)
-          Layout.fillWidth: true
-          horizontalAlignment: Text.AlignHCenter
-        }
-
-        Text {
-          visible: root.showingQr && !root.running
-          textFormat: Text.PlainText
-          text: strings.t("widget.externalHint")
-          color: root.dimForeground
-          font.family: root.fontFamily
-          font.pixelSize: Style.fontToken("caption", 10)
-          wrapMode: Text.Wrap
           Layout.fillWidth: true
           horizontalAlignment: Text.AlignHCenter
         }

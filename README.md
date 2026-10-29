@@ -57,9 +57,16 @@ Manual install (a development checkout, or a local directory):
 ```bash
 git clone <this-repo-url> ~/.config/omarchy/plugins/local.tailcat
 chmod +x ~/.config/omarchy/plugins/local.tailcat/bin/*   # a hand-copied checkout may lose this
+mkdir -p ~/.config/systemd/user
+cp ~/.config/omarchy/plugins/local.tailcat/systemd/omarchy-tailcat.service ~/.config/systemd/user/
+systemctl --user daemon-reload
 omarchy-shell shell rescanPlugins
 omarchy plugin enable local.tailcat --section right
 ```
+
+The unit is what runs tailcat. Nothing is started at login (`Restart=no`, no
+`WantedBy` symlink), so the switch in the bar is the only thing that brings it
+up.
 
 Then make `tailcat` run the wrapper. A shell function is the reliable way,
 because it works regardless of where the real binary sits in `PATH` — add this
@@ -90,18 +97,22 @@ That prints a QR code in the terminal and needs no shell plugin at all.
 ## The bar icon
 
 The icon is the whole app: click it and the popup holds an argument field, a
-**Start** button, and the QR code once tailcat has printed its address.
+**Serve** switch, and the QR code once tailcat has printed its address.
 
-1. Click the icon → the popup opens, idle.
+1. Click the icon → the popup opens, down.
 2. The field starts at `serve 22`, which serves this machine's sshd through the
-   tunnel; change it to whatever you want and press **Start**. An empty field
-   also means `serve 22` — to run tailcat with no arguments at all (a plain
-   receiving end), set the command instead:
-   `omarchy bar set local.tailcat command /path/to/tailcat`.
-3. tailcat starts; the status line goes `Starting…` → `Listening`, and the
+   tunnel; change it to whatever you want. It is saved when you leave the field
+   and read by the service the next time it starts.
+3. Flip **Serve** on. The switch drives `systemctl --user start
+   omarchy-tailcat`; the status line goes `Starting…` → `Listening`, and the
    address appears as a QR code with the address below it (click to copy).
-4. **Stop** ends the session. Closing the popup leaves it running — the icon
-   stays accent-coloured and its tooltip carries the address.
+4. Flip it off to stop the unit. Closing the popup changes nothing — the
+   service runs until you stop it, and the icon stays accent-coloured while it
+   does.
+
+The switch shows what systemd reports (`systemctl --user is-active`), not what
+this popup asked for, so a reload of the shell cannot leave it claiming a
+session that is not there.
 
 The argument field is the widget's `args` setting, so it is remembered:
 
@@ -110,17 +121,10 @@ omarchy bar set local.tailcat args "serve 22"
 omarchy bar get local.tailcat args
 ```
 
-To replace the bundled wrapper with your own command line, set `command`
-(blank means `bin/omarchy-tailcat --qr=off`, which keeps the code in the popup
-rather than spawning the floating overlay):
-
-```bash
-omarchy bar set local.tailcat command "/usr/local/bin/tailcat serve all"
-```
-
-A session started from a terminal shows up here too: the wrapper records it in
-`~/.local/state/omarchy-tailcat/session`, the icon lights up, and the popup
-renders its address with `Listening (from a terminal)`.
+What runs is the unit's business: edit `ExecStart=` in
+`~/.config/systemd/user/omarchy-tailcat.service` and `systemctl --user
+daemon-reload` (the argument field above only ever supplies tailcat's
+arguments).
 
 The plugin is one plugin with two surfaces (bar app and overlay), and it is
 enabled through `shell.json` like any other. If you would rather not have the
@@ -254,7 +258,8 @@ falling back to the shim. If it still fails, point it at the binary directly:
 
 ```bash
 mise which tailcat                                    # prints the real path
-omarchy bar set local.tailcat command "$(mise which tailcat) serve 20"
+echo 'TAILCAT_BIN='"$(mise which tailcat)" >> ~/.config/omarchy-tailcat/config
+systemctl --user restart omarchy-tailcat
 ```
 
 The terminal wrapper takes the same answer through its config:
@@ -263,14 +268,19 @@ The terminal wrapper takes the same answer through its config:
 echo 'TAILCAT_BIN='"$(mise which tailcat)" >> ~/.config/omarchy-tailcat/config
 ```
 
-**Nothing happens when I press Start.** The shell log says why:
+**The switch flips back.** The unit refused to start, or died at once:
+
+```bash
+systemctl --user status omarchy-tailcat
+journalctl --user -u omarchy-tailcat -n 40
+```
+
+The popup also prints the reason from `systemctl` under the QR area. For the
+bar side of the story (what the switch asked for and what systemd answered):
 
 ```bash
 journalctl -t omarchy-shell -f | grep -i tailcat
 ```
-
-`[tailcat] starting: …` means the panel spawn works; the line after it carries
-whatever tailcat printed on the way out.
 
 **No bar icon.** `omarchy plugin enable local.tailcat --section right`, then
 `omarchy bar move local.tailcat --section left` to place it elsewhere.
@@ -307,21 +317,24 @@ Two idioms explain the way the QML is written:
   them are typed and return the same values. The bar facade gets the same
   treatment through `Model.barValue()`.
 
-## Why the icon can go dark on its own
+## Who owns the process
 
-The session file (`$XDG_STATE_HOME/omarchy-tailcat/session`) is how the bar icon
-knows a session exists, and it carries the moment it was last refreshed — the
-wrapper rewrites it every five seconds while tailcat is alive. The icon only
-counts the file as live for twenty seconds after that, so:
+systemd does, through `systemctl --user`:
 
-- a wrapper killed outright (SIGKILL, a crashed terminal, a shell reload) stops
-  refreshing it, and the icon goes dark within twenty seconds;
-- a session that really is listening keeps it fresh, so it never goes dark
-  while there is something to connect to.
+| Question | Answer lives in |
+|---|---|
+| Is anything listening? | `systemctl --user is-active omarchy-tailcat` |
+| Which address? | `$XDG_STATE_HOME/omarchy-tailcat/session`, written by the wrapper |
+| Why did it fail? | `journalctl --user -u omarchy-tailcat` |
 
-The wrapper also traps SIGHUP and SIGQUIT now: closing the terminal used to end
-the process without removing the file, which is how an icon could stay lit for
-a session that no longer existed.
+That split is deliberate. The unit is the only writer of "is it up", so the
+icon and the switch cannot disagree with reality, and a shell reload — which
+used to take the session down with it — no longer matters.
+
+```bash
+systemctl --user status omarchy-tailcat     # what it is doing
+journalctl --user -u omarchy-tailcat -f     # what it printed
+```
 
 ## Notes
 

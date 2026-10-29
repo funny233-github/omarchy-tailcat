@@ -1,0 +1,21 @@
+[Unit]
+Description=Tailcat tunnel for the Tailcat bar widget
+Documentation=file:%h/.config/omarchy/plugins/local.tailcat/README.md
+
+[Service]
+Type=simple
+# The wrapper resolves the real tailcat binary (mise puts its shims first on
+# PATH) and records the address the bar app shows.
+ExecStart=%h/.config/omarchy/plugins/local.tailcat/bin/omarchy-tailcat-service
+# Stop means stop: the whole cgroup goes at once, and tailcat's drain does not
+# get to keep the unit up for half a minute.
+KillMode=control-group
+TimeoutStopSec=3
+# A stopped unit leaves no address behind for the next run to inherit.
+ExecStopPost=/bin/rm -f %S/omarchy-tailcat/session
+Restart=no
+# `omarchy bar get` has to be reachable from a user unit's bare environment.
+Environment=PATH=/usr/share/omarchy/bin:/usr/local/bin:/usr/bin:/bin
+
+[Install]
+WantedBy=default.target
