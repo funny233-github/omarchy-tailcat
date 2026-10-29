@@ -92,8 +92,10 @@ The icon is the whole app: click it and the popup holds an argument field, a
 
 1. Click the icon → the popup opens, idle.
 2. The field starts at `serve 22`, which serves this machine's sshd through the
-   tunnel; change it to whatever you want (blank runs a plain receiving end)
-   and press **Start**.
+   tunnel; change it to whatever you want and press **Start**. An empty field
+   also means `serve 22` — to run tailcat with no arguments at all (a plain
+   receiving end), set the command instead:
+   `omarchy bar set local.tailcat command /path/to/tailcat`.
 3. tailcat starts; the status line goes `Starting…` → `Listening`, and the
    address appears as a QR code with the address below it (click to copy).
 4. **Stop** ends the session. Closing the popup leaves it running — the icon

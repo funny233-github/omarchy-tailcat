@@ -35,6 +35,12 @@ BarWidget {
   // through the tunnel. tailcat forwards, so a low port needs no privileges.
   readonly property string defaultArgs: "serve 22"
 
+  // An entry written by an older manifest can carry args:"" — treat that, and a
+  // field the user emptied, as "use the default" rather than "run bare tailcat".
+  // Run a different command with no arguments by setting `command`.
+  readonly property string storedArgs: String(setting("args", "") || "").trim()
+  readonly property string effectiveArgs: storedArgs !== "" ? storedArgs : defaultArgs
+
   // A command that replaces the bundled wrapper entirely. Blank (the default)
   // runs the wrapper with --qr=off, which keeps the code in this popup instead
   // of spawning the floating overlay.
@@ -115,6 +121,7 @@ BarWidget {
     else argv = ["/bin/bash", root.pluginDir + "/bin/omarchy-tailcat", "--qr=off"]
 
     var extra = String(argsField.text || "").trim()
+    if (extra === "") extra = root.defaultArgs
     if (extra !== "") argv = argv.concat(extra.split(/\s+/))
     return argv
   }
@@ -360,7 +367,7 @@ BarWidget {
           TextField {
             id: argsField
             Layout.fillWidth: true
-            text: String(root.setting("args", root.defaultArgs) || "")
+            text: root.effectiveArgs
             placeholderText: strings.t("widget.argsPlaceholder")
             font.pixelSize: Style.font.bodySmall
             verticalPadding: Style.spacing.inputPaddingY
@@ -371,7 +378,7 @@ BarWidget {
               // config reload nobody asked for.
               if (root.running) return
               var value = String(text || "").trim()
-              if (value === String(root.setting("args", root.defaultArgs) || "").trim()) return
+              if (value === root.storedArgs) return
               Quickshell.execDetached(["omarchy", "bar", "set", "local.tailcat", "args", value])
             }
             Keys.onEscapePressed: root.close()

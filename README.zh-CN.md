@@ -83,8 +83,9 @@ ln -sfn ~/.config/omarchy/plugins/local.tailcat/bin/omarchy-tailcat ~/.local/bin
 tailcat 打印地址后出现的二维码。
 
 1. 点图标 → 弹窗打开，处于未启动状态。
-2. 参数框默认是 `serve 22`，把这台机器的 sshd 通过隧道暴露出来；改成你要的（留空
-   就是普通的接收端），按 **启动**。
+2. 参数框默认是 `serve 22`，把这台机器的 sshd 通过隧道暴露出来；改成你要的，按
+   **启动**。留空同样等于 `serve 22`——真想不带任何参数跑（普通接收端），改 `command`：
+   `omarchy bar set local.tailcat command /完整路径/tailcat`。
 3. tailcat 起来，状态从「启动中…」变成「监听中」，地址变成二维码显示在下面，
    地址本身可以点击复制。
 4. **停止**结束会话。关掉弹窗不影响运行——图标保持强调色，悬浮显示地址。
