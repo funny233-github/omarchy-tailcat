@@ -123,6 +123,7 @@ BarWidget {
       return
     }
     runner.command = command
+    console.log("[tailcat] starting: " + command.join(" "))
     runner.running = true
     running = true
     openPanel()
@@ -139,11 +140,13 @@ BarWidget {
     if (text !== "") lastLine = text
     var found = Model.extractAddress(text)
     if (found === "" || found === root.address) return
+    console.log("[tailcat] address: " + found)
     root.address = found
     root.syncQr()
   }
 
   function onRunnerExited(exitCode) {
+    console.log("[tailcat] exited: " + exitCode + (lastLine !== "" ? " (" + lastLine + ")" : ""))
     running = false
     address = ""
     if (root.qrAddress === "" && root.error === "" && root.externalAddress === "") {
