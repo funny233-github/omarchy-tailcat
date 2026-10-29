@@ -242,6 +242,7 @@ BarWidget {
     // last address it was written with, and the code for it is worth nothing.
     var target = root.liveAddress
     if (target === root.qrAddress) return
+    console.log("[tailcat] qr " + (target === "" ? "cleared" : "rendering"))
     root.qrAddress = target
     root.qrSize = 0
     root.qrRows = []
@@ -280,8 +281,7 @@ BarWidget {
     copiedReset.restart()
   }
 
-  onAddressChanged: syncQr()
-  onServiceActiveChanged: syncQr()
+  onLiveAddressChanged: syncQr()
 
   // --- processes and state -----------------------------------------------
 
