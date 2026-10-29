@@ -407,6 +407,10 @@ BarWidget {
             Layout.fillWidth: true
             text: root.effectiveArgs
             placeholderText: strings.t("widget.argsPlaceholder")
+            // The service reads these when it starts, so editing them mid-run
+            // would only look like it changed something.
+            readOnly: root.serviceActive
+            opacity: root.serviceActive ? 0.55 : 1.0
             font.pixelSize: Style.fontToken("body-small", 11)
             verticalPadding: Style.spacingToken("input-padding-y", 7)
 
