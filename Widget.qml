@@ -113,6 +113,25 @@ BarWidget {
   // terminal's PATH. Logging it once makes a mise/shim mismatch visible.
   Component.onCompleted: console.log("[tailcat] PATH=" + Quickshell.env("PATH"))
 
+  // Every state the button depends on, in one line. The button is a derived
+  // opinion about three facts, so a click that does nothing has to be readable
+  // from the log alone.
+  function snapshot() {
+    return "sessionLive=" + root.sessionLive
+      + " process=" + root.running
+      + " external=" + root.externalLive
+      + " address=" + (root.address === "" ? "-" : root.address)
+      + " fileAddress=" + (root.externalAddress === "" ? "-" : root.externalAddress)
+      + " filePid=" + root.sessionPid
+      + " fileAge=" + (root.sessionStamp === 0 ? "never" : Math.round(Date.now() / 1000 - root.sessionStamp) + "s")
+      + " ownAddress=" + (root.ownAddress === "" ? "-" : root.ownAddress)
+      + " qr=" + (root.qrAddress === "" ? "-" : root.qrAddress)
+  }
+
+  function dbg(what) {
+    console.log("[tailcat] " + what + " | " + root.snapshot())
+  }
+
   // --- panel -------------------------------------------------------------
 
   function openPanel() {
@@ -153,7 +172,10 @@ BarWidget {
   }
 
   function start() {
-    if (runner.running) return
+    if (runner.running) {
+      dbg("start ignored: the process is already running")
+      return
+    }
     error = ""
     lastLine = ""
     address = ""
@@ -167,12 +189,14 @@ BarWidget {
       return
     }
     runner.command = command
-    console.log("[tailcat] starting: " + command.join(" "))
+    dbg("start: " + command.join(" "))
     runner.running = true
+    dbg("start: runner.running set")
     openPanel()
   }
 
   function stop() {
+    dbg("stop clicked")
     if (runner.running) {
       stopping = true
       runner.running = false
@@ -181,6 +205,7 @@ BarWidget {
       // monitor, and a reload can leave one instance holding a session another
       // one began. The file names that wrapper, so Stop means the same thing
       // here as it does there.
+      console.log("[tailcat] stop: SIGTERM to external wrapper pid " + root.sessionPid)
       if (root.sessionPid > 0) Quickshell.execDetached(["kill", "-TERM", String(root.sessionPid)])
       externalAddress = ""
       sessionPid = 0
@@ -200,6 +225,7 @@ BarWidget {
   // streams so a port banner or a client message cannot be mistaken for it.
   function handleLine(line) {
     var text = String(line || "")
+    console.log("[tailcat] line: " + (text.length > 160 ? text.slice(0, 160) + "…" : text))
     if (text !== "") lastLine = text
     var found = Model.extractAddress(text)
     if (found === "" || found === root.address) return
@@ -282,6 +308,7 @@ BarWidget {
     command: []
     stdout: SplitParser { onRead: function(line) { root.handleLine(line) } }
     stderr: SplitParser { onRead: function(line) { root.handleLine(line) } }
+    onRunningChanged: console.log("[tailcat] process running -> " + running)
     onExited: function(exitCode) { root.onRunnerExited(exitCode) }
   }
 
@@ -450,7 +477,11 @@ BarWidget {
             fontFamily: root.fontFamily
             fontSize: Style.fontToken("body-small", 11)
             foreground: root.foreground
-            onClicked: root.sessionLive ? root.stop() : root.start()
+            onClicked: {
+              root.dbg("button clicked, label=" + (root.sessionLive ? "stop" : "start"))
+              if (root.sessionLive) root.stop()
+              else root.start()
+            }
           }
         }
 
