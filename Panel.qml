@@ -22,7 +22,6 @@ Item {
 
   property var shell: null
   property var manifest: null
-  property string omarchyPath: ""
 
   // The plugin directory, for calling this plugin's own bin/ helpers. The
   // registry records the source directory; the URL fallback covers a plugin
@@ -114,7 +113,7 @@ Item {
       // A run in flight belongs to an earlier summon: drop its output and let
       // onExited start this one.
       root.pendingAddress = address
-      if (matrixProc.running) matrixProc.running = false
+      matrixProc.running = false
       return
     }
     root.address = address

@@ -196,6 +196,13 @@ o.bind("SUPER + SHIFT + Q", "Tailcat QR", "omarchy-tailcat-qr")
 The overlay receives the address in its payload; it never runs a command, and
 the `command` field is only displayed.
 
+The bar app takes a shorter road: no overlay. `systemd-run --user` creates the
+unit, `systemctl --user is-active` answers whether anything is listening, and
+the address is the one line the wrapper writes to
+`$XDG_STATE_HOME/omarchy-tailcat/session`, read once per poll. Both sides use
+the same helper for the matrix, so the QR is identical however you summoned
+it.
+
 ## Reaching this machine over SSH
 
 The default `serve 22` forwards this machine's sshd through the tunnel, so the
