@@ -264,7 +264,10 @@ scripts/lint
 ```
 
 脚本会在临时目录里造出 `qs` 导入根，把它（以及装上时的 Quickshell 模块）传给
-qmllint，目标是零 warning。`OMARCHY_PATH` 未设置时会依次看 `~/.config/omarchy/shell`
+qmllint，目标是零 warning。Qt 5 自带一个同名 `qmllint`，两者不通用：它接受 Qt 6
+不认识的 `-U`，也解析不了 `pragma ComponentBehavior`。脚本优先用
+`/usr/lib/qt6/bin/qmllint`，版本不是 6 就拒绝，所以 `qmllint *.qml -U` 在这种系统上
+就是错的工具。`OMARCHY_PATH` 未设置时会依次看 `~/.config/omarchy/shell`
 和 `/usr/share/omarchy/shell`。
 
 两处写法上的取舍：

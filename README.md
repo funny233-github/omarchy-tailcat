@@ -291,6 +291,11 @@ at it (and at Quickshell's modules when they are installed), and expects no
 warnings. If `OMARCHY_PATH` is unset it looks in `~/.config/omarchy/shell` and
 `/usr/share/omarchy/shell`.
 
+Qt 5 ships a `qmllint` of its own, and it is not interchangeable: it takes
+flags Qt 6's rejects (`-U`) and cannot parse `pragma ComponentBehavior`. The
+script prefers `/usr/lib/qt6/bin/qmllint` and refuses anything that does not
+report version 6, so `qmllint *.qml -U` on such a system is the wrong tool.
+
 Two idioms explain the way the QML is written:
 
 - `pragma ComponentBehavior: Bound` at the top of each file. Bar widgets read
