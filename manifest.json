@@ -16,9 +16,27 @@
   },
   "barWidget": {
     "displayName": "Tailcat",
-    "description": "QR code for your tailcat address: click for the running session, or for the address on the clipboard.",
+    "description": "Start tailcat from the bar and get its address as a QR code.",
     "category": "Network",
     "allowMultiple": false,
-    "defaultSection": "right"
+    "defaultSection": "right",
+    "defaults": {
+      "args": "",
+      "command": ""
+    },
+    "schema": [
+      {
+        "key": "args",
+        "type": "string",
+        "label": "Arguments for tailcat (e.g. serve 8080)",
+        "defaultValue": ""
+      },
+      {
+        "key": "command",
+        "type": "string",
+        "label": "Command line replacing the bundled wrapper (blank runs it)",
+        "defaultValue": ""
+      }
+    ]
   }
 }

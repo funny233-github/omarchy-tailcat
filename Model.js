@@ -15,6 +15,22 @@ function parseMatrix(raw) {
   return { rows: rows, size: size }
 }
 
+// The address tailcat prints on stderr:
+//   # 🐈 Server listening with new address: tc...
+//   # 🐈 Server listening with saved key "default": tc...
+// Matched on its own shape rather than the wording around it, which the Go
+// reference and the Rust port share but may reflow. The leading group keeps a
+// longer word from swallowing the start of the address.
+var ADDRESS_PATTERN = /(?:^|[^0-9A-Za-z_-])(tc[0-9A-Za-z_-]{32,})/
+
+function extractAddress(line) {
+  var match = String(line || "").match(ADDRESS_PATTERN)
+  return match ? match[1] : ""
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { parseMatrix: parseMatrix }
+  module.exports = {
+    parseMatrix: parseMatrix,
+    extractAddress: extractAddress
+  }
 }

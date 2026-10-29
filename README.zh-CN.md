@@ -79,16 +79,35 @@ ln -sfn ~/.config/omarchy/plugins/local.tailcat/bin/omarchy-tailcat ~/.local/bin
 
 ## 顶栏图标
 
-`omarchy-tailcat` 会把最近一次看到的地址写进
-`~/.local/state/omarchy-tailcat/session`，tailcat 退出时删掉，所以图标能区分
-「有会话在监听」和「现在没有」：
+图标本身就是那个「应用」：点开是一个弹窗，里面是参数输入框、**启动**按钮，以及
+tailcat 打印地址后出现的二维码。
 
-- **强调色图标 + 悬浮显示地址** —— 有会话在跑；点一下显示这个地址的码。
-- **变暗的图标** —— 没在跑；点一下显示剪贴板里的地址。
-- 右键立刻重读一次会话文件。
+1. 点图标 → 弹窗打开，处于未启动状态。
+2. 填参数（`serve 8080`，留空就是普通的接收端），按 **启动**。
+3. tailcat 起来，状态从「启动中…」变成「监听中」，地址变成二维码显示在下面，
+   地址本身可以点击复制。
+4. **停止**结束会话。关掉弹窗不影响运行——图标保持强调色，悬浮显示地址。
+
+参数框就是插件的 `args` 设置，会记住：
+
+```bash
+omarchy bar set local.tailcat args "serve 8080"
+omarchy bar get local.tailcat args
+```
+
+想换个完整命令而不是自带包装脚本，设 `command`（留空 = 运行
+`bin/omarchy-tailcat --qr=off`，把二维码留在弹窗里而不是弹浮层）：
+
+```bash
+omarchy bar set local.tailcat command "/usr/local/bin/tailcat serve all"
+```
+
+在终端里启动的会话这里也能看到：包装脚本把地址写进
+`~/.local/state/omarchy-tailcat/session`，图标亮起，弹窗把它渲染成二维码并标注
+「监听中（来自终端）」。
 
 图标和浮层是同一个插件的两个面，仍然由 `shell.json` 决定启用状态。如果你不想要
-图标，把顶栏里那一项去掉、把插件挂在别处即可，否则浮层也会跟着被禁用：
+图标，把插件挂在别处即可，否则浮层也会跟着被禁用：
 
 ```json
 { "plugins": [ { "id": "local.tailcat" } ] }

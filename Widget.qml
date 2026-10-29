@@ -1,25 +1,28 @@
 import QtQuick
+import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "Model.js" as Model
 
-// Bar icon for the tailcat QR overlay. A click shows the code for the running
-// tailcat session when there is one, and for the address on the clipboard
-// otherwise; the icon lights up in the accent colour while a session's address
-// is known.
+// Tailcat in the bar: click the icon, press Start, and the address tailcat
+// prints on stderr arrives as a QR code in this popup, with the argument field
+// above it so the command can be changed without editing a file.
 //
-// The session file is written by bin/omarchy-tailcat (the tailcat wrapper) and
-// holds "address<TAB>command", so the widget does not have to ask tailcat
-// anything itself.
+// The process lives at this root rather than inside the popup, so closing the
+// popup leaves the session listening; the icon stays accent-coloured while it
+// does. The bundled wrapper (bin/omarchy-tailcat --qr=off) does the launching
+// and the address printing, so the bar and the terminal agree on one
+// implementation.
 BarWidget {
   id: root
 
   moduleName: "local.tailcat"
 
-  // The plugin directory, for calling this plugin's own bin/ helper. A bar
-  // widget is not handed the manifest, so derive it from this file's URL.
+  // A bar widget is handed settings and the bar, not the manifest, so the
+  // plugin directory comes from this file's own URL.
   readonly property string pluginDir: decodeURIComponent(String(Qt.resolvedUrl(".")).replace(/^file:\/\//, "").replace(/\/$/, ""))
 
   readonly property string stateFile: {
@@ -28,43 +31,170 @@ BarWidget {
     return stateHome + "/omarchy-tailcat/session"
   }
 
-  property string sessionAddress: ""
-  property string sessionCommand: ""
-  readonly property bool hasSession: sessionAddress !== ""
-  readonly property color iconColor: hasSession
-    ? (bar ? bar.urgent : Commons.Color.urgent)
-    : (bar ? bar.barForeground : Commons.Color.foreground)
+  // A command that replaces the bundled wrapper entirely. Blank (the default)
+  // runs the wrapper with --qr=off, which keeps the code in this popup instead
+  // of spawning the floating overlay.
+  readonly property string commandSetting: String(setting("command", "") || "").trim()
+
+  property bool opened: false
+  property bool running: false
+  property string address: ""
+  property string externalAddress: ""
+  property string qrAddress: ""
+  property var qrRows: []
+  property int qrSize: 0
+  property string error: ""
+  property string lastLine: ""
+  property bool copied: false
+
+  readonly property bool showingQr: qrSize > 0
+  // A session started from the terminal counts too: the wrapper records it in
+  // the session file the icon already watches.
+  readonly property string liveAddress: running ? address : externalAddress
+  readonly property bool sessionLive: running || externalAddress !== ""
+
+  readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
+  readonly property color dimForeground: Qt.darker(foreground, 1.55)
+  readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
+  readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
+
+  readonly property string statusText: running
+    ? (showingQr ? strings.t("widget.statusListening") : strings.t("widget.statusStarting"))
+    : (error !== "" ? strings.t("widget.statusFailed")
+      : (externalAddress !== "" ? strings.t("widget.statusExternal") : strings.t("widget.statusIdle")))
 
   Commons.Translations {
     id: strings
     directory: Qt.resolvedUrl("i18n")
   }
 
-  function readSession(raw) {
-    var line = String(raw || "").split("\n")[0]
-    var tab = line.indexOf("\t")
-    if (tab < 0) {
-      sessionAddress = ""
-      sessionCommand = ""
-      return
+  // --- panel -------------------------------------------------------------
+
+  function openPanel() {
+    opened = true
+    syncQr()
+    Qt.callLater(function() {
+      if (root.opened) panelContent.forceActiveFocus()
+    })
+  }
+
+  function close() {
+    opened = false
+  }
+
+  function toggle() {
+    if (opened) close()
+    else openPanel()
+  }
+
+  // Bar popout coordination asks the owner to hand over an open popup; there is
+  // nothing to animate here, so a close is the whole hand-over.
+  readonly property bool popoutSwitchClosing: false
+  function closeForPopoutSwitch() {
+    close()
+  }
+
+  // --- tailcat -----------------------------------------------------------
+
+  function argvForRun() {
+    var argv
+    if (root.commandSetting !== "") argv = root.commandSetting.split(/\s+/)
+    else argv = ["bash", root.pluginDir + "/bin/omarchy-tailcat", "--qr=off"]
+
+    var extra = String(root.argsField.text || "").trim()
+    if (extra !== "") argv = argv.concat(extra.split(/\s+/))
+    return argv
+  }
+
+  function start() {
+    if (runner.running) return
+    error = ""
+    lastLine = ""
+    address = ""
+    runner.command = argvForRun()
+    runner.running = true
+    running = true
+    openPanel()
+  }
+
+  function stop() {
+    if (runner.running) runner.running = false
+  }
+
+  // The wrapper prints the address on stderr; the same handler reads both
+  // streams so a port banner or a client message cannot be mistaken for it.
+  function handleLine(line) {
+    var text = String(line || "")
+    if (text !== "") lastLine = text
+    var found = Model.extractAddress(text)
+    if (found === "" || found === root.address) return
+    root.address = found
+    root.syncQr()
+  }
+
+  function onRunnerExited(exitCode) {
+    running = false
+    address = ""
+    if (root.qrAddress === "" && root.error === "" && root.externalAddress === "") {
+      error = root.lastLine !== "" ? root.lastLine : strings.t("widget.failedWith").arg(exitCode)
     }
-    sessionAddress = line.slice(0, tab).trim()
-    sessionCommand = line.slice(tab + 1).trim()
+    syncQr()
   }
 
-  function clearSession() {
-    sessionAddress = ""
-    sessionCommand = ""
+  // --- QR ----------------------------------------------------------------
+
+  function syncQr() {
+    var target = root.running ? root.address : root.externalAddress
+    if (target === root.qrAddress) return
+    root.qrAddress = target
+    root.qrRows = []
+    root.qrSize = 0
+    root.copied = false
+    if (target === "") return
+    matrixProc.command = ["bash", root.pluginDir + "/bin/omarchy-tailcat-qr", "--matrix", target]
+    matrixProc.running = true
   }
 
-  function showQr() {
-    var command = ["bash", root.pluginDir + "/bin/omarchy-tailcat-qr"]
-    if (root.hasSession) command.push(root.sessionAddress)
-    Quickshell.execDetached(command)
+  function applyMatrix(raw) {
+    var parsed = Model.parseMatrix(raw)
+    qrRows = parsed.rows
+    qrSize = parsed.size
+    if (parsed.size === 0) error = strings.t("widget.qrFailed")
   }
 
-  implicitWidth: button.implicitWidth
-  implicitHeight: button.implicitHeight
+  function copyAddress() {
+    if (root.qrAddress === "") return
+    // The address is base64url text, so it needs no shell quoting.
+    Quickshell.execDetached(["wl-copy", root.qrAddress])
+    copied = true
+    copiedReset.restart()
+  }
+
+  onAddressChanged: syncQr()
+  onExternalAddressChanged: syncQr()
+  onRunningChanged: syncQr()
+
+  // --- processes and state -----------------------------------------------
+
+  Process {
+    id: runner
+    command: []
+    stdout: SplitParser { onRead: function(line) { root.handleLine(line) } }
+    stderr: SplitParser { onRead: function(line) { root.handleLine(line) } }
+    onExited: function(exitCode) { root.onRunnerExited(exitCode) }
+  }
+
+  Process {
+    id: matrixProc
+    command: []
+    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.applyMatrix(text) }
+  }
+
+  Timer {
+    id: copiedReset
+    interval: 1600
+    onTriggered: root.copied = false
+  }
 
   FileView {
     id: sessionFile
@@ -74,7 +204,7 @@ BarWidget {
     printErrors: false
     watchChanges: true
     onLoaded: root.readSession(text())
-    onLoadFailed: root.clearSession()
+    onLoadFailed: root.readSession("")
     onFileChanged: reload()
   }
 
@@ -88,12 +218,23 @@ BarWidget {
     onTriggered: sessionFile.reload()
   }
 
+  function readSession(raw) {
+    var line = String(raw || "").split("\n")[0]
+    var tab = line.indexOf("\t")
+    externalAddress = tab < 0 ? "" : line.slice(0, tab).trim()
+  }
+
+  // --- bar icon ----------------------------------------------------------
+
+  implicitWidth: button.implicitWidth
+  implicitHeight: button.implicitHeight
+
   BarIconButton {
     id: button
 
     anchors.fill: parent
     bar: root.bar
-    tooltipText: root.hasSession ? root.sessionAddress : strings.t("widget.idle")
+    tooltipText: root.sessionLive ? root.liveAddress : strings.t("widget.tooltipIdle")
 
     iconComponent: Component {
       Item {
@@ -101,15 +242,209 @@ BarWidget {
           x: (parent.width - width) / 2
           y: (parent.height - height) / 2
           iconSize: button.iconSize
-          color: root.iconColor
-          opacity: root.hasSession ? 1.0 : 0.7
+          color: root.sessionLive ? (root.bar ? root.bar.urgent : Commons.Color.urgent) : root.foreground
+          opacity: root.sessionLive ? 1.0 : 0.7
         }
       }
     }
 
     onPressed: function(buttonCode) {
       if (buttonCode === Qt.RightButton) sessionFile.reload()
-      else root.showQr()
+      else root.toggle()
+    }
+  }
+
+  // --- popup -------------------------------------------------------------
+
+  KeyboardPanel {
+    id: panel
+    anchorItem: button
+    owner: root
+    bar: root.bar
+    open: root.opened
+    focusTarget: panelContent
+    contentWidth: panel.fittedContentWidth(Style.space(320))
+    contentHeight: panel.fittedContentHeight(panelContent.implicitHeight)
+
+    Item {
+      id: panelContent
+      anchors.fill: parent
+      implicitHeight: column.implicitHeight
+      focus: true
+
+      Keys.onEscapePressed: root.close()
+
+      ColumnLayout {
+        id: column
+        anchors.fill: parent
+        spacing: Style.space(10)
+
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.space(8)
+
+          Text {
+            textFormat: Text.PlainText
+            text: strings.t("widget.title").toUpperCase()
+            color: root.dimForeground
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+            font.bold: true
+            font.letterSpacing: 2
+          }
+
+          Item { Layout.fillWidth: true }
+
+          Text {
+            textFormat: Text.PlainText
+            text: root.statusText
+            color: root.error !== "" ? root.urgent : root.dimForeground
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+        }
+
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.space(8)
+
+          // Bound to the widget's inline shell.json setting, so a change made
+          // with `omarchy bar set` shows up here, and typing then Enter (or
+          // leaving the field) writes it back.
+          TextField {
+            id: argsField
+            Layout.fillWidth: true
+            text: String(root.setting("args", "") || "")
+            placeholderText: strings.t("widget.argsPlaceholder")
+            font.pixelSize: Style.font.bodySmall
+            verticalPadding: Style.spacing.inputPaddingY
+
+            onAccepted: if (!root.running) root.start()
+            onEditingFinished: {
+              // Persist only while idle: a settings write during a session is a
+              // config reload nobody asked for.
+              if (root.running) return
+              var value = String(text || "").trim()
+              if (value === String(root.setting("args", "") || "").trim()) return
+              Quickshell.execDetached(["omarchy", "bar", "set", "local.tailcat", "args", value])
+            }
+            Keys.onEscapePressed: root.close()
+          }
+
+          Button {
+            text: root.running ? strings.t("widget.stop") : strings.t("widget.start")
+            bordered: true
+            fontFamily: root.fontFamily
+            fontSize: Style.font.bodySmall
+            foreground: root.foreground
+            onClicked: root.running ? root.stop() : root.start()
+          }
+        }
+
+        // Every QR module is an integer-sized native rectangle: crisp, and no
+        // temporary file or image cache to race.
+        Rectangle {
+          id: qrCanvas
+          readonly property int moduleSize: root.qrSize > 0
+            ? Math.max(3, Math.floor(Style.space(236) / root.qrSize))
+            : 0
+
+          visible: root.showingQr
+          width: root.qrSize * moduleSize
+          height: width
+          color: Commons.Color.background
+          radius: Style.cornerRadius
+          Layout.alignment: Qt.AlignHCenter
+
+          Grid {
+            anchors.fill: parent
+            columns: root.qrSize
+            // A mirrored QR code does not scan: modules stay left to right in
+            // right-to-left languages too.
+            LayoutMirroring.enabled: false
+
+            Repeater {
+              model: root.qrSize * root.qrSize
+
+              Rectangle {
+                required property int index
+                readonly property int matrixRow: Math.floor(index / root.qrSize)
+                readonly property int matrixColumn: index % root.qrSize
+
+                width: qrCanvas.moduleSize
+                height: qrCanvas.moduleSize
+                color: root.qrRows[matrixRow].charAt(matrixColumn) === "1" ? root.foreground : "transparent"
+              }
+            }
+          }
+        }
+
+        Text {
+          visible: root.qrAddress !== ""
+          textFormat: Text.PlainText
+          text: root.qrAddress
+          color: root.dimForeground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WrapAnywhere
+          Layout.fillWidth: true
+          horizontalAlignment: Text.AlignHCenter
+
+          MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.copyAddress()
+          }
+        }
+
+        Text {
+          visible: root.qrAddress !== ""
+          textFormat: Text.PlainText
+          text: root.copied ? strings.t("widget.copied") : strings.t("widget.copyHint")
+          color: root.copied ? root.foreground : root.dimForeground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          Layout.fillWidth: true
+          horizontalAlignment: Text.AlignHCenter
+        }
+
+        Text {
+          visible: root.showingQr && !root.running
+          textFormat: Text.PlainText
+          text: strings.t("widget.externalHint")
+          color: root.dimForeground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.Wrap
+          Layout.fillWidth: true
+          horizontalAlignment: Text.AlignHCenter
+        }
+
+        Text {
+          visible: root.error !== ""
+          textFormat: Text.PlainText
+          text: root.error
+          color: root.urgent
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.Wrap
+          Layout.fillWidth: true
+          horizontalAlignment: Text.AlignHCenter
+        }
+
+        Text {
+          visible: !root.sessionLive && root.error === ""
+          textFormat: Text.PlainText
+          text: strings.t("widget.idleHint")
+          color: root.dimForeground
+          opacity: 0.75
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.Wrap
+          Layout.fillWidth: true
+          horizontalAlignment: Text.AlignHCenter
+        }
+      }
     }
   }
 }
