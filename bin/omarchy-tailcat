@@ -245,6 +245,8 @@ fi
 
 pid=""
 watcher=""
+# Invoked by the traps below, which shellcheck does not follow.
+# shellcheck disable=SC2329
 cleanup() {
   [[ -n $watcher ]] && kill "$watcher" 2>/dev/null
   [[ -n $pid ]] && kill "$pid" 2>/dev/null

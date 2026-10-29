@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import qs.Commons
 
@@ -6,7 +8,7 @@ import qs.Commons
 Item {
   id: root
 
-  property real iconSize: Style.font.icon
+  property real iconSize: Style.fontToken("icon", 13)
   property color color: "white"
 
   width: iconSize
@@ -18,6 +20,7 @@ Item {
     model: [[0, 0], [5, 0], [0, 5]]
 
     Item {
+      required property var modelData
       readonly property var at: modelData
       x: at[0] * root.unit
       y: at[1] * root.unit
@@ -45,6 +48,7 @@ Item {
     model: [[3, 3], [4, 4], [6, 4], [3, 5], [5, 5], [7, 5], [4, 6], [6, 6], [5, 7], [7, 7]]
 
     Rectangle {
+      required property var modelData
       readonly property var at: modelData
       x: at[0] * root.unit
       y: at[1] * root.unit

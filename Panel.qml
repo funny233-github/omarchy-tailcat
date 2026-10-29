@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -48,7 +50,7 @@ Item {
   readonly property color onScrim: "white"
   readonly property color onScrimDim: Qt.rgba(1, 1, 1, 0.55)
   readonly property color onScrimUrgent: "#ff6b6b"
-  readonly property string fontFamily: Style.font.family
+  readonly property string fontFamily: Style.fontFamily
 
   // Strings ship as catalogs beside this file and follow the shell language
   // live, without a restart.
@@ -231,7 +233,7 @@ Item {
             text: strings.t("panel.title").toUpperCase()
             color: root.onScrimDim
             font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: Style.fontToken("caption", 10)
             font.bold: true
             font.letterSpacing: 2
             Layout.maximumWidth: Style.space(320)
@@ -251,8 +253,10 @@ Item {
               : 0
 
             visible: root.showingQr
-            width: root.qrSize * moduleSize
-            height: width
+            // A layout owns width/height: hand it the natural size instead of
+            // assigning the properties the layout is going to overwrite.
+            implicitWidth: root.qrSize * moduleSize
+            implicitHeight: implicitWidth
             color: "white"
             radius: Style.cornerRadius
             Layout.alignment: Qt.AlignHCenter
@@ -286,7 +290,7 @@ Item {
             textFormat: Text.PlainText
             color: root.onScrimDim
             font.family: root.fontFamily
-            font.pixelSize: Style.font.bodySmall
+            font.pixelSize: Style.fontToken("body-small", 11)
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
           }
@@ -297,7 +301,7 @@ Item {
             textFormat: Text.PlainText
             color: root.onScrimUrgent
             font.family: root.fontFamily
-            font.pixelSize: Style.font.bodySmall
+            font.pixelSize: Style.fontToken("body-small", 11)
             wrapMode: Text.Wrap
             Layout.fillWidth: true
             Layout.maximumWidth: Style.space(320)
@@ -310,7 +314,7 @@ Item {
             textFormat: Text.PlainText
             color: root.onScrimDim
             font.family: root.fontFamily
-            font.pixelSize: Style.font.bodySmall
+            font.pixelSize: Style.fontToken("body-small", 11)
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
           }
@@ -325,7 +329,7 @@ Item {
             color: root.onScrim
             opacity: 0.75
             font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: Style.fontToken("caption", 10)
             wrapMode: Text.WrapAnywhere
             Layout.fillWidth: true
             Layout.maximumWidth: Style.space(320)
@@ -344,7 +348,7 @@ Item {
             text: root.copied ? strings.t("panel.copied") : strings.t("panel.copyHint")
             color: root.copied ? root.onScrim : root.onScrimDim
             font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: Style.fontToken("caption", 10)
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
           }
@@ -356,7 +360,7 @@ Item {
             color: root.onScrimDim
             opacity: 0.8
             font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: Style.fontToken("caption", 10)
             elide: Text.ElideMiddle
             Layout.fillWidth: true
             Layout.maximumWidth: Style.space(320)
@@ -370,7 +374,7 @@ Item {
             color: root.onScrimDim
             opacity: 0.55
             font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: Style.fontToken("caption", 10)
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
           }

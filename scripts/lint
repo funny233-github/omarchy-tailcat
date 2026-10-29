@@ -1,0 +1,56 @@
+#!/bin/bash
+
+# qmllint, with the Omarchy shell reachable as the `qs.*` URI it is imported by.
+#
+# Without the import path every type in the plugin — including QML's own
+# Rectangle, Text and Timer — comes back as "not found", which says nothing
+# about this plugin's code. With it, the only warnings left should be the ones
+# Quickshell's own types explain (install quickshell, or accept those few).
+#
+#   scripts/lint            lint every .qml in the plugin
+#   scripts/lint -W error   pass extra flags straight to qmllint
+
+set -euo pipefail
+
+cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+
+qmllint=${QMLLINT:-$(command -v qmllint || true)}
+if [[ -z $qmllint ]]; then
+  for candidate in /usr/lib/qt6/bin/qmllint /usr/lib/qt6/bin/qmllint6; do
+    [[ -x $candidate ]] && qmllint=$candidate && break
+  done
+fi
+[[ -n $qmllint ]] || { echo "lint: qmllint not found (pacman -S qt6-declarative)" >&2; exit 127; }
+
+# The shell imports its own modules as qs.Commons / qs.Ui, so the import root has
+# to be a directory that contains a `qs` pointing at the shell directory.
+shell_dir=""
+for candidate in \
+  "${OMARCHY_PATH:-}/shell" \
+  "$HOME/.config/omarchy/shell" \
+  /usr/share/omarchy/shell \
+  /usr/lib/omarchy/shell
+do
+  [[ -n $candidate && -d $candidate ]] && shell_dir=$candidate && break
+done
+[[ -n $shell_dir ]] || { echo "lint: cannot find the Omarchy shell directory (set OMARCHY_PATH)" >&2; exit 2; }
+
+import_root=$(mktemp -d "${TMPDIR:-/tmp}/tailcat-lint.XXXXXX")
+trap 'rm -rf "$import_root"' EXIT
+ln -s "$shell_dir" "$import_root/qs"
+
+# Qt's own modules are on qmllint's default path; Quickshell's may not be
+# installed, which is not this plugin's problem to fix, so say so once.
+quickshell_dir=""
+for candidate in /usr/lib/qt6/qml /usr/lib/qt6/qml/Quickshell; do
+  [[ -d $candidate/Quickshell ]] && quickshell_dir=$candidate && break
+done
+if [[ -z $quickshell_dir ]]; then
+  echo "lint: Quickshell's QML modules were not found; its types will be reported as unresolved" >&2
+fi
+
+shopt -s nullglob
+files=(*.qml)
+(( ${#files[@]} > 0 )) || { echo "lint: no .qml files to lint" >&2; exit 1; }
+
+exec "$qmllint" -I "$import_root" ${quickshell_dir:+-I "$quickshell_dir"} "$@" "${files[@]}"

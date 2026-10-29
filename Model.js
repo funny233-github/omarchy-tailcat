@@ -28,9 +28,18 @@ function extractAddress(line) {
   return match ? match[1] : ""
 }
 
+// The shell declares `property QtObject bar` on every bar widget, so its
+// members cannot be resolved statically and reading them in QML would warn on
+// the whole missing-property category. Looking them up here keeps the binding
+// reactive (the read happens during evaluation) without that noise.
+function barValue(bar, name, fallback) {
+  return bar && bar[name] !== undefined ? bar[name] : fallback
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     parseMatrix: parseMatrix,
-    extractAddress: extractAddress
+    extractAddress: extractAddress,
+    barValue: barValue
   }
 }

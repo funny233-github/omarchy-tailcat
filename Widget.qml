@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -68,10 +70,10 @@ BarWidget {
   readonly property string liveAddress: running ? address : externalAddress
   readonly property bool sessionLive: running || externalAddress !== ""
 
-  readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
+  readonly property color foreground: Model.barValue(bar, "foreground", Commons.Color.foreground)
   readonly property color dimForeground: Qt.darker(foreground, 1.55)
-  readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
-  readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
+  readonly property color urgent: Model.barValue(bar, "urgent", Commons.Color.urgent)
+  readonly property string fontFamily: Model.barValue(bar, "fontFamily", Style.fontFamily)
 
   readonly property string statusText: running
     ? (showingQr ? strings.t("widget.statusListening") : strings.t("widget.statusStarting"))
@@ -341,7 +343,7 @@ BarWidget {
             text: strings.t("widget.title").toUpperCase()
             color: root.dimForeground
             font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: Style.fontToken("caption", 10)
             font.bold: true
             font.letterSpacing: 2
           }
@@ -353,7 +355,7 @@ BarWidget {
             text: root.statusText
             color: root.error !== "" ? root.urgent : root.dimForeground
             font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: Style.fontToken("caption", 10)
           }
         }
 
@@ -369,8 +371,8 @@ BarWidget {
             Layout.fillWidth: true
             text: root.effectiveArgs
             placeholderText: strings.t("widget.argsPlaceholder")
-            font.pixelSize: Style.font.bodySmall
-            verticalPadding: Style.spacing.inputPaddingY
+            font.pixelSize: Style.fontToken("body-small", 11)
+            verticalPadding: Style.spacingToken("input-padding-y", 7)
 
             onAccepted: if (!root.running) root.start()
             onEditingFinished: {
@@ -388,7 +390,7 @@ BarWidget {
             text: root.running ? strings.t("widget.stop") : strings.t("widget.start")
             bordered: true
             fontFamily: root.fontFamily
-            fontSize: Style.font.bodySmall
+            fontSize: Style.fontToken("body-small", 11)
             foreground: root.foreground
             onClicked: root.running ? root.stop() : root.start()
           }
@@ -403,8 +405,10 @@ BarWidget {
             : 0
 
           visible: root.showingQr
-          width: root.qrSize * moduleSize
-          height: width
+          // A layout owns width/height: hand it the natural size instead of
+          // assigning the properties the layout is going to overwrite.
+          implicitWidth: root.qrSize * moduleSize
+          implicitHeight: implicitWidth
           color: Commons.Color.background
           radius: Style.cornerRadius
           Layout.alignment: Qt.AlignHCenter
@@ -438,7 +442,7 @@ BarWidget {
           text: root.qrAddress
           color: root.dimForeground
           font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: Style.fontToken("caption", 10)
           wrapMode: Text.WrapAnywhere
           Layout.fillWidth: true
           horizontalAlignment: Text.AlignHCenter
@@ -456,7 +460,7 @@ BarWidget {
           text: root.copied ? strings.t("widget.copied") : strings.t("widget.copyHint")
           color: root.copied ? root.foreground : root.dimForeground
           font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: Style.fontToken("caption", 10)
           Layout.fillWidth: true
           horizontalAlignment: Text.AlignHCenter
         }
@@ -467,7 +471,7 @@ BarWidget {
           text: strings.t("widget.externalHint")
           color: root.dimForeground
           font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: Style.fontToken("caption", 10)
           wrapMode: Text.Wrap
           Layout.fillWidth: true
           horizontalAlignment: Text.AlignHCenter
@@ -479,7 +483,7 @@ BarWidget {
           text: root.error
           color: root.urgent
           font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: Style.fontToken("caption", 10)
           wrapMode: Text.Wrap
           Layout.fillWidth: true
           horizontalAlignment: Text.AlignHCenter
@@ -492,7 +496,7 @@ BarWidget {
           color: root.dimForeground
           opacity: 0.75
           font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: Style.fontToken("caption", 10)
           wrapMode: Text.Wrap
           Layout.fillWidth: true
           horizontalAlignment: Text.AlignHCenter

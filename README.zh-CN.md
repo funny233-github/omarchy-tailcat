@@ -21,6 +21,8 @@ Go 原版 `tailcat` 和 Rust 版（`cargo install tailcat`）都适用——两�
   就读剪贴板。
 - `Panel.qml` —— 浮层本体：深色遮罩上逐模块用原生矩形画出二维码，下面是地址
   （点一下即复制），按 Esc 或点遮罩关闭。文案走插件自带的 `i18n/` 目录。
+- `scripts/lint` — 带 import path 的 `qmllint`，见[静态检查](#静态检查)。
+
 - `Widget.qml` + `QrGlyph.qml` —— 顶栏图标：用模块拼出的二维码小图标（不依赖字体
   glyph），有 tailcat 会话在监听时变成强调色。点它显示当前会话的码；没在运行时
   显示剪贴板里的地址。
@@ -250,6 +252,28 @@ journalctl -t omarchy-shell -f | grep -i tailcat
 
 **顶栏没有图标。** `omarchy plugin enable local.tailcat --section right`；想换位置用
 `omarchy bar move local.tailcat --section left`。
+
+## 静态检查
+
+插件 import 了 `qs.Commons` 和 `qs.Ui`，所以必须告诉 `qmllint` Omarchy shell 的模块
+在哪里。不给这个路径，文件里**每一个**类型都会被报成缺失——连 QML 自带的 `Rectangle`、
+`Text`、`Timer` 都一样，跟插件代码本身毫无关系：
+
+```bash
+scripts/lint
+```
+
+脚本会在临时目录里造出 `qs` 导入根，把它（以及装上时的 Quickshell 模块）传给
+qmllint，目标是零 warning。`OMARCHY_PATH` 未设置时会依次看 `~/.config/omarchy/shell`
+和 `/usr/share/omarchy/shell`。
+
+两处写法上的取舍：
+
+- 每个文件顶部的 `pragma ComponentBehavior: Bound`：顶栏组件会在 `Repeater` 的
+  delegate 里读外层组件的 id（`root.qrSize`），只有加了这个 pragma qmllint 才接受。
+- 主题尺寸用 `Style.fontToken("caption", 10)`，而不是 `Style.font.caption`：shell 的
+  分组对象声明成 `QtObject`，对它取成员静态检查不了；而它背后调用的 token 函数是
+  有类型的，返回值完全一样。顶栏 facade 同理，走 `Model.barValue()`。
 
 ## 注意
 

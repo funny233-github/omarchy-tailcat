@@ -30,6 +30,8 @@ tailcat`); both print the same line.
   font glyph needed) that turns accent-coloured while a tailcat session is
   listening. Click it to show the code for that session, or for the address on
   the clipboard when nothing is running.
+- `scripts/lint` — `qmllint` with the Omarchy shell on its import path. See
+  [Linting](#linting).
 
 If the shell is not running (a bare TTY, a shell restart) the terminal code is
 printed instead, so the wrapper never leaves you without the QR.
@@ -272,6 +274,33 @@ whatever tailcat printed on the way out.
 
 **No bar icon.** `omarchy plugin enable local.tailcat --section right`, then
 `omarchy bar move local.tailcat --section left` to place it elsewhere.
+
+## Linting
+
+The plugin imports `qs.Commons` and `qs.Ui`, so `qmllint` has to be told where
+the shell's modules live. Without that path every type in the file is reported
+as missing — including QML's own `Rectangle`, `Text` and `Timer` — which says
+nothing about this plugin:
+
+```bash
+scripts/lint
+```
+
+The script builds the `qs` import root in a temporary directory, points qmllint
+at it (and at Quickshell's modules when they are installed), and expects no
+warnings. If `OMARCHY_PATH` is unset it looks in `~/.config/omarchy/shell` and
+`/usr/share/omarchy/shell`.
+
+Two idioms explain the way the QML is written:
+
+- `pragma ComponentBehavior: Bound` at the top of each file. Bar widgets read
+  the enclosing component's ids (`root.qrSize`) from inside `Repeater`
+  delegates, which qmllint only accepts with that pragma.
+- Theme metrics come from `Style.fontToken("caption", 10)` rather than
+  `Style.font.caption`. The shell's group objects are typed `QtObject`, so
+  member access on them cannot be checked at all; the token functions behind
+  them are typed and return the same values. The bar facade gets the same
+  treatment through `Model.barValue()`.
 
 ## Notes
 
