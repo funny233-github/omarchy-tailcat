@@ -27,11 +27,16 @@ BarWidget {
   // plugin directory comes from this file's own URL.
   readonly property string pluginDir: decodeURIComponent(String(Qt.resolvedUrl(".")).replace(/^file:\/\//, "").replace(/\/$/, ""))
 
-  readonly property string stateFile: {
+  readonly property string stateDir: {
     var stateHome = Quickshell.env("XDG_STATE_HOME")
     if (!stateHome) stateHome = Quickshell.env("HOME") + "/.local/state"
-    return stateHome + "/omarchy-tailcat/session"
+    return stateHome + "/omarchy-tailcat"
   }
+
+  // Where systemd puts tailcat's stderr. One writer (systemd, via the unit's
+  // StandardError=), one reader (this widget). Nothing in between has to create
+  // a directory, resolve a path, or write a file that could end up elsewhere.
+  readonly property string logFile: stateDir + "/stderr.log"
 
   // Served before anyone types anything: 22 is the machine's own sshd, reached
   // through the tunnel. tailcat forwards, so a low port needs no privileges.
@@ -182,6 +187,9 @@ BarWidget {
       // The user manager's PATH is not the session's, and the wrapper needs it
       // to find the real tailcat behind mise's shims.
       "--setenv=PATH=" + Quickshell.env("PATH"),
+      // tailcat prints the address on stderr; truncate: empties the log on every
+      // start, so a previous run's address can never be read as this one's.
+      "--property=StandardError=truncate:" + root.logFile,
       "/bin/bash", root.pluginDir + "/bin/omarchy-tailcat", "--qr=off"
     ]
     var extra = String(argsField.text || "").trim()
@@ -326,22 +334,26 @@ BarWidget {
     onTriggered: root.copied = false
   }
 
-  // One read per tick, rather than a watcher: the wrapper deletes this file on
-  // stop and the next run creates a new one, and a watch registered on a file
-  // that no longer exists never reports the replacement.
+  // One read per tick, rather than a watcher: `truncate:` replaces the file at
+  // every start, and a watch registered on the old inode would follow it into
+  // the void.
   Process {
     id: addressProc
-    command: ["/bin/cat", root.stateFile]
+    command: ["/bin/cat", root.logFile]
     stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.onAddressRead(text) }
     stderr: StdioCollector { waitForEnd: true }
   }
 
-  // The wrapper writes "address<TAB>command"; the first field is all this
-  // popup needs. Whether that address means anything is systemd's answer.
+  // The last address in the log is the one this run is listening on. Scanned
+  // from the end so an older line (a client message, a restart banner) cannot
+  // win over the newest one.
   function onAddressRead(raw) {
-    var line = String(raw || "").split("\n")[0]
-    var fields = line.split("\t")
-    var found = fields.length > 0 ? String(fields[0]).trim() : ""
+    var lines = String(raw || "").split("\n")
+    var found = ""
+    for (var i = lines.length - 1; i >= 0; i--) {
+      var candidate = Model.extractAddress(lines[i])
+      if (candidate !== "") { found = candidate; break }
+    }
     if (found === root.address) return
     console.log("[tailcat] address: " + (found === "" ? "-" : found))
     root.address = found

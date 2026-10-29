@@ -267,7 +267,7 @@ qmllint，目标是零 warning。Qt 5 自带一个同名 `qmllint`，两者不�
 | 问题 | 答案在哪 |
 |---|---|
 | 现在有没有人在听 | `systemctl --user is-active omarchy-tailcat` |
-| 地址是什么 | `$XDG_STATE_HOME/omarchy-tailcat/session`（包装脚本写） |
+| 地址是什么 | `$XDG_STATE_HOME/omarchy-tailcat/stderr.log`（systemd 写） |
 | 为什么失败了 | `journalctl --user -u omarchy-tailcat` |
 
 这个分工是刻意的：「在不在跑」只有 unit 能回答，所以图标和开关不可能和事实不一致；

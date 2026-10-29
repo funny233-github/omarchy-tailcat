@@ -331,8 +331,8 @@ systemd does, through `systemctl --user`:
 | Question | Answer lives in |
 |---|---|
 | Is anything listening? | `systemctl --user is-active omarchy-tailcat` |
-| Which address? | `$XDG_STATE_HOME/omarchy-tailcat/session`, written by the wrapper |
-| Why did it fail? | `journalctl --user -u omarchy-tailcat` |
+| Which address? | `$XDG_STATE_HOME/omarchy-tailcat/stderr.log`, written by systemd |
+| Why did it fail? | `journalctl --user -u omarchy-tailcat`, and the log above |
 
 That split is deliberate. The unit is the only writer of "is it up", so the
 icon and the lever cannot disagree with reality, and a shell reload — which

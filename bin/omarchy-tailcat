@@ -38,10 +38,6 @@ if [[ -r $conf ]]; then
   source "$conf"
 fi
 
-# Where the address is left for the bar app. It holds one line: the address.
-state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-tailcat"
-session_file="$state_dir/session"
-
 usage() {
   cat <<'USAGE'
 Usage: omarchy-tailcat [OPTIONS] [TAILCAT-ARGS...]
@@ -211,14 +207,6 @@ show_qr() {
   run_helper "$address" >&2
 }
 
-# The bar app reads this file for one thing: the address to render. Whether a
-# session is up is systemd's answer (`systemctl --user is-active`), so nothing
-# written here has to prove that this process is still alive.
-record_session() {
-  mkdir -p "$state_dir" 2>/dev/null || return 0
-  printf '%s\n' "$1" >"$session_file" 2>/dev/null || true
-}
-
 # tailcat's address line looks like:
 #   # 🐈 Server listening with new address: tc...
 #   # 🐈 Server listening with saved key "default": tc...
@@ -236,7 +224,6 @@ watch_errors() {
       [[ $known == "$address" ]] && continue 2
     done
     seen_addresses+=("$address")
-    record_session "$address"
     show_qr "$address"
   done
 }
@@ -260,8 +247,6 @@ main_shell=$BASHPID
 cleanup() {
   [[ $BASHPID == "$main_shell" ]] || return 0
   trap - EXIT INT TERM HUP QUIT
-  # First, so nothing below can leave an address for a session that is gone.
-  [[ -n ${session_file:-} ]] && rm -f "$session_file"
   # SIGKILL, not SIGTERM: a tailcat that starts draining would keep the caller
   # waiting for half a minute, and Stop has to mean stop.
   [[ -n $pid ]] && kill -KILL "$pid" 2>/dev/null
