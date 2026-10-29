@@ -73,7 +73,10 @@ BarWidget {
   // systemd decides whether anything is listening, the file only says which
   // address it is.
   readonly property string liveAddress: state === "ready" ? address : ""
-  readonly property bool sessionLive: state === "ready"
+  // "Starting" still counts as a session: the unit is up, the address is the
+  // only thing missing, and the icon should not pretend otherwise for the two
+  // to four seconds tailcat spends picking a relay.
+  readonly property bool sessionLive: serviceActive
 
   readonly property color foreground: Model.barValue(bar, "foreground", Commons.Color.foreground)
   readonly property color dimForeground: Qt.darker(foreground, 1.55)
@@ -247,7 +250,11 @@ BarWidget {
     var parsed = Model.parseMatrix(raw)
     qrRows = parsed.rows
     qrSize = parsed.size
-    if (parsed.size > 0 && root.error === strings.t("widget.qrFailed")) root.error = ""
+    // A matrix that parsed proves the whole pipeline works, so any pending
+    // failure message (about this QR or about the start that produced it) is
+    // stale by definition. No string comparison against the message it might
+    // be replacing.
+    if (parsed.size > 0) root.error = ""
     console.log("[tailcat] matrix " + parsed.size + "x" + parsed.rows.length
       + " modules=" + (parsed.size * parsed.size))
     if (parsed.size === 0) error = strings.t("widget.qrFailed")
@@ -336,7 +343,9 @@ BarWidget {
 
     anchors.fill: parent
     bar: root.bar
-    tooltipText: root.sessionLive ? root.liveAddress : strings.t("widget.tooltipIdle")
+    tooltipText: root.sessionLive
+      ? (root.liveAddress !== "" ? root.liveAddress : root.statusText)
+      : strings.t("widget.tooltipIdle")
 
     iconComponent: Component {
       Item {
@@ -544,7 +553,7 @@ BarWidget {
         }
 
         Text {
-          visible: !root.sessionLive && root.error === ""
+          visible: !root.serviceActive && root.error === ""
           textFormat: Text.PlainText
           text: strings.t("widget.idleHint")
           color: root.dimForeground
