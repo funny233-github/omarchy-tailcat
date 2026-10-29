@@ -111,6 +111,18 @@ is_mise_wrapper() {
   return 1
 }
 
+# A shim only resolves where mise can find the tool's version in its
+# configuration, so it fails when the shell's working directory is outside the
+# project that pins it. Asking mise for the real binary once at startup gives a
+# path that works from anywhere.
+mise_real_binary() {
+  local name=$1 path
+  command -v mise >/dev/null 2>&1 || return 1
+  path=$(mise which "$name" 2>/dev/null | tail -n 1) || return 1
+  [[ -n $path && -x $path ]] || return 1
+  printf '%s' "$path"
+}
+
 # Resolve the real tailcat. A bare name goes through PATH, but a path that
 # points back at this wrapper (a symlink or an alias installed as "tailcat")
 # would recurse forever, so those are skipped.
@@ -135,11 +147,17 @@ real_tailcat() {
     [[ -x $raw ]] || continue
     resolved=$(readlink -f -- "$raw")
     [[ $resolved == "$self" ]] && continue
-    [[ -n $fallback ]] || fallback=$raw
-    if ! is_mise_wrapper "$raw"; then
-      printf '%s' "$raw"
-      return 0
+    if is_mise_wrapper "$raw"; then
+      local via_mise
+      if via_mise=$(mise_real_binary "${candidate##*/}"); then
+        printf '%s' "$via_mise"
+        return 0
+      fi
+      [[ -n $fallback ]] || fallback=$raw
+      continue
     fi
+    printf '%s' "$raw"
+    return 0
   done
   [[ -n $fallback ]] || return 1
   printf '%s' "$fallback"

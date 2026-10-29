@@ -190,6 +190,37 @@ o.bind("SUPER + SHIFT + Q", "Tailcat QR", "omarchy-tailcat-qr")
 The overlay receives the address in its payload; it never runs a command, and
 the `command` field is only displayed.
 
+## Troubleshooting
+
+**The popup says `mise ERROR …`.** Omarchy puts mise's command wrappers at the
+front of `PATH`, and a wrapper or shim only resolves where mise can find the
+tool's version in its configuration. The wrapper already prefers a real binary
+over a mise wrapper and asks `mise which tailcat` for the real path before
+falling back to the shim. If it still fails, point it at the binary directly:
+
+```bash
+mise which tailcat                                    # prints the real path
+omarchy bar set local.tailcat command "$(mise which tailcat) serve 20"
+```
+
+The terminal wrapper takes the same answer through its config:
+
+```bash
+echo 'TAILCAT_BIN='"$(mise which tailcat)" >> ~/.config/omarchy-tailcat/config
+```
+
+**Nothing happens when I press Start.** The shell log says why:
+
+```bash
+journalctl -t omarchy-shell -f | grep -i tailcat
+```
+
+`[tailcat] starting: …` means the panel spawn works; the line after it carries
+whatever tailcat printed on the way out.
+
+**No bar icon.** `omarchy plugin enable local.tailcat --section right`, then
+`omarchy bar move local.tailcat --section left` to place it elsewhere.
+
 ## Notes
 
 - A tailcat address is a bearer secret: knowing it is what grants access. The

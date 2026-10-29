@@ -173,6 +173,36 @@ o.bind("SUPER + SHIFT + Q", "Tailcat QR", "omarchy-tailcat-qr")
 浮层只从 payload 里拿地址，不执行任何命令；`command` 字段仅用于显示是哪条命令
 在监听。
 
+## 排错
+
+**弹窗里显示 `mise ERROR …`。** Omarchy 把 mise 的 command wrappers 放在 PATH
+最前面，而 wrapper / shim 只有在 mise 能从配置里解析出该工具版本时才有用。包装脚本
+已经会优先用真正的二进制，并在退到 shim 之前先问 `mise which tailcat` 要真实路径。
+如果还是失败，直接指定二进制：
+
+```bash
+mise which tailcat                                    # 打印真实路径
+omarchy bar set local.tailcat command "$(mise which tailcat) serve 20"
+```
+
+终端包装脚本用配置表达同一个意思：
+
+```bash
+echo 'TAILCAT_BIN='"$(mise which tailcat)" >> ~/.config/omarchy-tailcat/config
+```
+
+**点「启动」没反应。** 看 shell 日志：
+
+```bash
+journalctl -t omarchy-shell -f | grep -i tailcat
+```
+
+出现 `[tailcat] starting: …` 说明拉起进程没问题，紧跟的行就是 tailcat 退出时
+说的最后一句话。
+
+**顶栏没有图标。** `omarchy plugin enable local.tailcat --section right`；想换位置用
+`omarchy bar move local.tailcat --section left`。
+
 ## 注意
 
 - tailcat 地址就是通行凭证：知道地址就能连。二维码里正是这个字符串，投屏分享时
