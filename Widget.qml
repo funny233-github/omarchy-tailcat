@@ -56,6 +56,9 @@ BarWidget {
   // outright — a shell reload, a crashed terminal, SIGKILL — never gets to
   // delete the file, so the file alone does not prove anything is listening.
   property double sessionStamp: 0
+  // PID of the wrapper that wrote the file, so a session this widget did not
+  // start can still be stopped from here.
+  property int sessionPid: 0
   // Bumped by the poll timer: Date.now() is not a reactive dependency, so the
   // freshness check below needs something to re-evaluate on.
   property int clockTick: 0
@@ -167,9 +170,21 @@ BarWidget {
   }
 
   function stop() {
-    if (!runner.running) return
-    stopping = true
-    runner.running = false
+    if (runner.running) {
+      stopping = true
+      runner.running = false
+    } else if (root.externalLive) {
+      // A session this widget did not start: the bar is instantiated once per
+      // monitor, and a reload can leave one instance holding a session another
+      // one began. The file names that wrapper, so Stop means the same thing
+      // here as it does there.
+      if (root.sessionPid > 0) Quickshell.execDetached(["kill", "-TERM", String(root.sessionPid)])
+      externalAddress = ""
+      sessionPid = 0
+      sessionStamp = 0
+    } else {
+      return
+    }
     // Stop means stop: waiting for the exit before clearing the popup leaves
     // the code on screen, and the file the wrapper may have left behind would
     // keep it there for the whole grace period. ownAddress stays, so that file
@@ -314,6 +329,7 @@ BarWidget {
     // existed only has the first two fields, and its age is unknowable, so it
     // is treated as stale: a wrong icon is worse than a missing one.
     externalAddress = fields.length > 0 ? fields[0].trim() : ""
+    sessionPid = fields.length > 1 ? Number(fields[1]) || 0 : 0
     sessionStamp = fields.length > 2 ? Number(fields[2]) || 0 : 0
   }
 
@@ -425,12 +441,15 @@ BarWidget {
           }
 
           Button {
-            text: root.running ? strings.t("widget.stop") : strings.t("widget.start")
+            // The button follows the session, not this widget's own process:
+            // once the icon is lit, Start would only be a lie about what is
+            // listening.
+            text: root.sessionLive ? strings.t("widget.stop") : strings.t("widget.start")
             bordered: true
             fontFamily: root.fontFamily
             fontSize: Style.fontToken("body-small", 11)
             foreground: root.foreground
-            onClicked: root.running ? root.stop() : root.start()
+            onClicked: root.sessionLive ? root.stop() : root.start()
           }
         }
 
