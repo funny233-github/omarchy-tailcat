@@ -328,6 +328,20 @@ BarWidget {
     onTriggered: root.stalled = root.state === "starting"
   }
 
+  // The only thing that moves the two facts. Faster while a start is in
+  // flight, because that is when both change; slower once the code is on
+  // screen, because then nothing does.
+  Timer {
+    interval: root.actionPending || root.state === "starting" ? 500 : 2000
+    repeat: true
+    running: true
+    triggeredOnStart: true
+    onTriggered: {
+      root.poll()
+      if (!addressProc.running) addressProc.running = true
+    }
+  }
+
   Timer {
     id: copiedReset
     interval: 1600
