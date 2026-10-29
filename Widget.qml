@@ -128,21 +128,46 @@ BarWidget {
   // systemd owns the process: it knows whether the unit is up, kills the whole
   // cgroup on stop, and gives up after TimeoutStopSec instead of waiting for
   // tailcat to finish draining. The widget only asks and observes.
+  //
+  // The unit is transient — created by systemd-run the moment the lever goes
+  // up, collected when it goes down — so there is no unit file to install,
+  // copy, or keep in sync with the plugin directory.
   readonly property string unit: "omarchy-tailcat"
 
-  function runAction(verb) {
-    if (actionPending) return
+  function runAction(argv) {
+    if (actionPending) return false
     actionPending = true
     error = ""
-    dbg("systemctl --user " + verb + " " + unit)
-    actionProc.command = ["systemctl", "--user", verb, unit]
+    dbg("action: " + argv.join(" "))
+    actionProc.command = argv
     actionProc.running = true
+    return true
   }
 
   function start() {
     error = ""
-    runAction("start")
-    openPanel()
+    // A run's address arrives seconds later; until then the previous one must
+    // not be offered as if it were current.
+    address = ""
+    syncQr()
+
+    var argv = [
+      "systemd-run", "--user", "--collect", "--unit=" + unit,
+      "--description=Tailcat tunnel",
+      // Stop is bounded: the whole cgroup goes, and tailcat's drain cannot
+      // keep the unit alive for half a minute.
+      "--property=KillMode=control-group",
+      "--property=TimeoutStopSec=3",
+      // The user manager's PATH is not the session's, and the wrapper needs it
+      // to find the real tailcat behind mise's shims.
+      "--setenv=PATH=" + Quickshell.env("PATH"),
+      "/bin/bash", root.pluginDir + "/bin/omarchy-tailcat", "--qr=off"
+    ]
+    var extra = String(argsField.text || "").trim()
+    if (extra === "") extra = root.defaultArgs
+    argv = argv.concat(extra.split(/\s+/))
+
+    if (runAction(argv)) openPanel()
   }
 
   // The lever has one job: push systemd the other way.
@@ -157,7 +182,7 @@ BarWidget {
     // The address is meaningless the moment the unit is asked to go down.
     address = ""
     syncQr()
-    runAction("stop")
+    runAction(["systemctl", "--user", "stop", unit])
   }
 
   function poll() {

@@ -57,16 +57,14 @@ Manual install (a development checkout, or a local directory):
 ```bash
 git clone <this-repo-url> ~/.config/omarchy/plugins/local.tailcat
 chmod +x ~/.config/omarchy/plugins/local.tailcat/bin/*   # a hand-copied checkout may lose this
-mkdir -p ~/.config/systemd/user
-cp ~/.config/omarchy/plugins/local.tailcat/systemd/omarchy-tailcat.service ~/.config/systemd/user/
-systemctl --user daemon-reload
 omarchy-shell shell rescanPlugins
 omarchy plugin enable local.tailcat --section right
 ```
 
-The unit is what runs tailcat. Nothing is started at login (`Restart=no`, no
-`WantedBy` symlink), so the switch in the bar is the only thing that brings it
-up.
+That is the whole install: there is no unit file to copy. The lever creates a
+transient `systemd --user` unit with `systemd-run` when it goes up and collects
+it when it goes down, so nothing is enabled at login and nothing needs
+`daemon-reload` after an update.
 
 Then make `tailcat` run the wrapper. A shell function is the reliable way,
 because it works regardless of where the real binary sits in `PATH` — add this
@@ -121,10 +119,9 @@ omarchy bar set local.tailcat args "serve 22"
 omarchy bar get local.tailcat args
 ```
 
-What runs is the unit's business: edit `ExecStart=` in
-`~/.config/systemd/user/omarchy-tailcat.service` and `systemctl --user
-daemon-reload` (the argument field above only ever supplies tailcat's
-arguments).
+What runs is the unit's business: the command line lives in `Widget.qml`
+(`start()` builds the `systemd-run` argv), and the argument field above only
+ever supplies tailcat's arguments.
 
 The plugin is one plugin with two surfaces (bar app and overlay), and it is
 enabled through `shell.json` like any other. If you would rather not have the
@@ -268,14 +265,17 @@ The terminal wrapper takes the same answer through its config:
 echo 'TAILCAT_BIN='"$(mise which tailcat)" >> ~/.config/omarchy-tailcat/config
 ```
 
-**The switch flips back.** The unit refused to start, or died at once:
+**The lever flips back.** `systemd-run` refused to create the unit, or it died
+at once:
 
 ```bash
 systemctl --user status omarchy-tailcat
 journalctl --user -u omarchy-tailcat -n 40
 ```
 
-The popup also prints the reason from `systemctl` under the QR area. For the
+The popup also prints `systemd-run`'s own message under the QR area. If it says
+the unit already exists, a previous run left it behind (killed while starting):
+`systemctl --user reset-failed omarchy-tailcat`. For the
 bar side of the story (what the switch asked for and what systemd answered):
 
 ```bash
@@ -328,8 +328,10 @@ systemd does, through `systemctl --user`:
 | Why did it fail? | `journalctl --user -u omarchy-tailcat` |
 
 That split is deliberate. The unit is the only writer of "is it up", so the
-icon and the switch cannot disagree with reality, and a shell reload — which
-used to take the session down with it — no longer matters.
+icon and the lever cannot disagree with reality, and a shell reload — which
+used to take the session down with it — no longer matters. Because the unit is
+transient, `is-active` says `inactive` again as soon as it is stopped; nothing
+lingers in `failed`.
 
 ```bash
 systemctl --user status omarchy-tailcat     # what it is doing

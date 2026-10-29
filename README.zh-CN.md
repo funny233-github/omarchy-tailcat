@@ -271,7 +271,8 @@ qmllint，目标是零 warning。Qt 5 自带一个同名 `qmllint`，两者不�
 | 为什么失败了 | `journalctl --user -u omarchy-tailcat` |
 
 这个分工是刻意的：「在不在跑」只有 unit 能回答，所以图标和开关不可能和事实不一致；
-以前 shell 重载会把会话一起带走，现在也不会了。
+以前 shell 重载会把会话一起带走，现在也不会了。因为 unit 是临时的，停掉之后
+`is-active` 立刻回到 `inactive`，不会在 `failed` 里堆积。
 
 ```bash
 systemctl --user status omarchy-tailcat     # 现在在干什么
