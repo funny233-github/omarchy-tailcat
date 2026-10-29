@@ -214,12 +214,37 @@ show_qr() {
 #   # 🐈 Server listening with saved key "default": tc...
 # Match the address itself rather than the wording, which the Rust port and
 # the Go reference share but may reflow.
+# The bar icon treats this file as "a session is listening", so it carries the
+# moment it was written: a wrapper that is killed outright (SIGKILL, a shell
+# reload, a crashed terminal) never gets to remove it, and a file with no clock
+# would leave the icon lit forever. address, pid, epoch seconds, command.
 record_session() {
   mkdir -p "$state_dir" 2>/dev/null || return 0
-  printf '%s\t%s\n' "$1" "$TAILCAT_COMMAND_TEXT" >"$session_file" 2>/dev/null || true
+  printf '%s\t%s\t%s\t%s\n' "$1" "$$" "$(date +%s)" "$TAILCAT_COMMAND_TEXT" >"$session_file" 2>/dev/null || true
+}
+
+# Which shell owns the session. Subshells inherit the EXIT trap below, and a
+# watcher that reaches the end of its pipe would otherwise tear down the
+# session its parent is still running.
+main_shell=$BASHPID
+
+# A live session prints nothing while it waits, so the timestamp has to be
+# refreshed on a clock rather than on output. Five seconds keeps the icon
+# honest without writing constantly. It reads the address back out of the file
+# instead of taking it as an argument: this runs in a subshell, which would
+# otherwise keep the empty value it was started with.
+heartbeat() {
+  local address
+  while sleep 5; do
+    kill -0 "$main_shell" 2>/dev/null || exit 0
+    [[ -f $session_file ]] || continue
+    address=$(cut -f1 "$session_file" 2>/dev/null)
+    [[ -n $address ]] && record_session "$address"
+  done
 }
 
 seen_addresses=()
+heartbeat_pid=""
 watch_errors() {
   local line address known
   while IFS= read -r line; do
@@ -258,6 +283,11 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+# Closing the terminal is the common way to end a session, and bash runs no trap
+# for a signal it does not handle: without these the session file (and the lit
+# icon) would outlive the process.
+trap 'exit 129' HUP
+trap 'exit 131' QUIT
 
 # tailcat writes the address to stderr, so only stderr is piped through the
 # watcher: stdout stays a clean byte stream for pipes and redirects.
@@ -265,6 +295,10 @@ trap 'exit 143' TERM
 pid=$!
 watch_errors <"$fifo" &
 watcher=$!
+heartbeat &
+# Read in cleanup, which shellcheck treats as unreachable: only trap calls it.
+# shellcheck disable=SC2034
+heartbeat_pid=$!
 
 status=0
 wait "$pid" || status=$?

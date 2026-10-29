@@ -52,6 +52,13 @@ BarWidget {
   property bool running: false
   property string address: ""
   property string externalAddress: ""
+  // Epoch second the session file was last written. A wrapper that is killed
+  // outright — a shell reload, a crashed terminal, SIGKILL — never gets to
+  // delete the file, so the file alone does not prove anything is listening.
+  property double sessionStamp: 0
+  // Bumped by the poll timer: Date.now() is not a reactive dependency, so the
+  // freshness check below needs something to re-evaluate on.
+  property int clockTick: 0
   property string qrAddress: ""
   property var qrRows: []
   property int qrSize: 0
@@ -67,8 +74,12 @@ BarWidget {
   readonly property bool showingQr: qrSize > 0
   // A session started from the terminal counts too: the wrapper records it in
   // the session file the icon already watches.
-  readonly property string liveAddress: running ? address : externalAddress
-  readonly property bool sessionLive: running || externalAddress !== ""
+  readonly property int heartbeatGrace: 20
+  readonly property bool externalLive: externalAddress !== ""
+    && clockTick >= 0
+    && (Date.now() / 1000 - sessionStamp) < heartbeatGrace
+  readonly property string liveAddress: running ? address : (externalLive ? externalAddress : "")
+  readonly property bool sessionLive: running || externalLive
 
   readonly property color foreground: Model.barValue(bar, "foreground", Commons.Color.foreground)
   readonly property color dimForeground: Qt.darker(foreground, 1.55)
@@ -270,13 +281,21 @@ BarWidget {
     interval: 2000
     repeat: true
     running: true
-    onTriggered: sessionFile.reload()
+    onTriggered: {
+      // Drives the freshness check even when the file's contents are unchanged.
+      root.clockTick++
+      sessionFile.reload()
+    }
   }
 
   function readSession(raw) {
     var line = String(raw || "").split("\n")[0]
-    var tab = line.indexOf("\t")
-    externalAddress = tab < 0 ? "" : line.slice(0, tab).trim()
+    var fields = line.split("\t")
+    // address, pid, epoch, command. A file written before the timestamp
+    // existed only has the first two fields, and its age is unknowable, so it
+    // is treated as stale: a wrong icon is worse than a missing one.
+    externalAddress = fields.length > 0 ? fields[0].trim() : ""
+    sessionStamp = fields.length > 2 ? Number(fields[2]) || 0 : 0
   }
 
   // --- bar icon ----------------------------------------------------------

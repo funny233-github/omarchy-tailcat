@@ -307,6 +307,22 @@ Two idioms explain the way the QML is written:
   them are typed and return the same values. The bar facade gets the same
   treatment through `Model.barValue()`.
 
+## Why the icon can go dark on its own
+
+The session file (`$XDG_STATE_HOME/omarchy-tailcat/session`) is how the bar icon
+knows a session exists, and it carries the moment it was last refreshed — the
+wrapper rewrites it every five seconds while tailcat is alive. The icon only
+counts the file as live for twenty seconds after that, so:
+
+- a wrapper killed outright (SIGKILL, a crashed terminal, a shell reload) stops
+  refreshing it, and the icon goes dark within twenty seconds;
+- a session that really is listening keeps it fresh, so it never goes dark
+  while there is something to connect to.
+
+The wrapper also traps SIGHUP and SIGQUIT now: closing the terminal used to end
+the process without removing the file, which is how an icon could stay lit for
+a session that no longer existed.
+
 ## Notes
 
 - A tailcat address is a bearer secret: knowing it is what grants access. The
