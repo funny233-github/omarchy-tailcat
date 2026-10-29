@@ -198,10 +198,11 @@ the `command` field is only displayed.
 
 The bar app takes a shorter road: no overlay. `systemd-run --user` creates the
 unit, `systemctl --user is-active` answers whether anything is listening, and
-the address is the one line the wrapper writes to
-`$XDG_STATE_HOME/omarchy-tailcat/session`, read once per poll. Both sides use
-the same helper for the matrix, so the QR is identical however you summoned
-it.
+the address comes straight from tailcat's stderr, which the unit captures to
+`$XDG_STATE_HOME/omarchy-tailcat/stderr.log` and truncates on every start.
+Nothing between tailcat and the bar has to create a file or agree on a path.
+Both sides use the same helper for the matrix, so the QR is identical however
+you summoned it.
 
 ## Reaching this machine over SSH
 
