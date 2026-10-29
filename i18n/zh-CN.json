@@ -14,7 +14,7 @@
   "widget.statusFailed": "失败",
   "widget.start": "启动",
   "widget.stop": "停止",
-  "widget.argsPlaceholder": "serve 20",
+  "widget.argsPlaceholder": "serve 22",
   "widget.failedWith": "已退出，代码 %1",
   "widget.qrFailed": "无法生成二维码",
   "widget.copyHint": "点击地址即可复制",

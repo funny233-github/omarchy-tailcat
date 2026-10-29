@@ -91,8 +91,9 @@ The icon is the whole app: click it and the popup holds an argument field, a
 **Start** button, and the QR code once tailcat has printed its address.
 
 1. Click the icon → the popup opens, idle.
-2. The field starts at `serve 20`; change it to whatever you want (blank runs a
-   plain receiving end) and press **Start**.
+2. The field starts at `serve 22`, which serves this machine's sshd through the
+   tunnel; change it to whatever you want (blank runs a plain receiving end)
+   and press **Start**.
 3. tailcat starts; the status line goes `Starting…` → `Listening`, and the
    address appears as a QR code with the address below it (click to copy).
 4. **Stop** ends the session. Closing the popup leaves it running — the icon
@@ -101,7 +102,7 @@ The icon is the whole app: click it and the popup holds an argument field, a
 The argument field is the widget's `args` setting, so it is remembered:
 
 ```bash
-omarchy bar set local.tailcat args "serve 20"
+omarchy bar set local.tailcat args "serve 22"
 omarchy bar get local.tailcat args
 ```
 
@@ -192,9 +193,10 @@ the `command` field is only displayed.
 
 ## Reaching this machine over SSH
 
-`serve 20` in the default argument field serves TCP port 20 through the tunnel;
-it is not an SSH entry point. Two ways to get a shell, in order of what to
-trust:
+The default `serve 22` forwards this machine's sshd through the tunnel, so the
+address in the popup is an SSH entry point (enable the service first:
+`sudo systemctl enable --now sshd`). Two ways to get a shell, in order of what
+to trust:
 
 | Server side | Client side | What guards the door |
 |---|---|---|
@@ -204,22 +206,19 @@ trust:
 Setup, once:
 
 ```bash
-# On this machine: a saved identity, so the address survives restarts and the
-# QR can be kept for later.
-tailcat genkey --key=default --fixed-region
 sudo systemctl enable --now sshd          # only for the system-sshd route
-
-# On the client: its own identity, printed as nodekey:…
-tailcat genkey --client --key=client-default
+tailcat genkey --client --key=client-default   # on the client: prints nodekey:…
 ```
 
-Then put the client's `nodekey:…` into the bar app's arguments and press Start:
+Optionally pin the client in the allowlist, which keeps the address from being
+the only thing between a leaked QR and your machine:
 
 ```bash
 omarchy bar set local.tailcat args "serve --allow=nodekey:<client-public-key> 22"
 ```
 
-The address the popup shows is now stable — scan it once. From the client:
+Without a saved server key the address changes on every restart, so the QR is
+the thing you share, not the address. From the client:
 
 ```bash
 tailcat ssh tcADDRESS                     # system ssh via tailcat

@@ -31,9 +31,9 @@ BarWidget {
     return stateHome + "/omarchy-tailcat/session"
   }
 
-  // Ports the bar app serves before anyone types anything. tailcat serves
-  // them through the tunnel, so a low port needs no privileges here.
-  readonly property string defaultArgs: "serve 20"
+  // Served before anyone types anything: 22 is the machine's own sshd, reached
+  // through the tunnel. tailcat forwards, so a low port needs no privileges.
+  readonly property string defaultArgs: "serve 22"
 
   // A command that replaces the bundled wrapper entirely. Blank (the default)
   // runs the wrapper with --qr=off, which keeps the code in this popup instead

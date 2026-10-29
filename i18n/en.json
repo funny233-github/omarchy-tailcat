@@ -16,7 +16,7 @@
   "widget.statusFailed": "Failed",
   "widget.start": "Start",
   "widget.stop": "Stop",
-  "widget.argsPlaceholder": "serve 20",
+  "widget.argsPlaceholder": "serve 22",
   "widget.failedWith": "Exited with code %1",
   "widget.qrFailed": "Could not render the QR code",
   "widget.copyHint": "Click the address to copy it",
