@@ -56,6 +56,10 @@ BarWidget {
   property int qrSize: 0
   property string error: ""
   property bool copied: false
+  // The unit is up and still has not printed an address: either tailcat is
+  // picking a relay very slowly, or it is failing somewhere the bar cannot
+  // see (that output goes to the unit's journal).
+  property bool stalled: false
 
   // One state, derived from the two facts. Everything the popup shows is a
   // projection of this: no third boolean to drift, no per-widget bookkeeping.
@@ -307,6 +311,16 @@ BarWidget {
   }
 
   Timer {
+    id: stallTimer
+    // Long enough for a slow relay pick, short enough to be useful: if the unit
+    // has been up this long with no address, the reason is in its journal.
+    interval: 20000
+    running: root.state === "starting"
+    onRunningChanged: if (!running) root.stalled = false
+    onTriggered: root.stalled = root.state === "starting"
+  }
+
+  Timer {
     id: copiedReset
     interval: 1600
     onTriggered: root.copied = false
@@ -464,7 +478,7 @@ BarWidget {
               foreground: root.foreground
               accent: Commons.Color.accent
               onToggled: {
-                root.dbg("lever flipped, checked=" + root.serviceActive)
+                root.dbg("lever flipped (was " + (root.serviceActive ? "up" : "down") + ")")
                 root.toggleService()
               }
             }
@@ -545,6 +559,18 @@ BarWidget {
           textFormat: Text.PlainText
           text: root.error
           color: root.urgent
+          font.family: root.fontFamily
+          font.pixelSize: Style.fontToken("caption", 10)
+          wrapMode: Text.Wrap
+          Layout.fillWidth: true
+          horizontalAlignment: Text.AlignHCenter
+        }
+
+        Text {
+          visible: root.stalled && root.error === ""
+          textFormat: Text.PlainText
+          text: strings.t("widget.stalledHint")
+          color: root.dimForeground
           font.family: root.fontFamily
           font.pixelSize: Style.fontToken("caption", 10)
           wrapMode: Text.Wrap

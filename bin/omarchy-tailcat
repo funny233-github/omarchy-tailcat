@@ -193,6 +193,10 @@ describe_command() {
 TAILCAT_COMMAND_TEXT=$(describe_command)
 export TAILCAT_COMMAND_TEXT
 
+# One line into the unit's journal, so "it produced nothing" and "it never ran"
+# can be told apart from `journalctl --user -u omarchy-tailcat`.
+printf 'omarchy-tailcat: %s\n' "$TAILCAT_COMMAND_TEXT" >&2
+
 show_qr() {
   local address=$1
   [[ $qr_mode == "off" ]] && return 0

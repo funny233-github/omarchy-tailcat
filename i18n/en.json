@@ -19,5 +19,6 @@
   "widget.qrFailed": "Could not render the QR code",
   "widget.copyHint": "Click the address to copy it",
   "widget.copied": "Copied to the clipboard",
-  "widget.idleHint": "Flip Serve and tailcat starts; its address appears here as soon as it prints one."
+  "widget.idleHint": "Flip Serve and tailcat starts; its address appears here as soon as it prints one.",
+  "widget.stalledHint": "The unit is up but has not printed an address yet. Its output is in `journalctl --user -u omarchy-tailcat`."
 }

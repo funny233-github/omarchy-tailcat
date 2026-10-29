@@ -19,5 +19,6 @@
   "widget.qrFailed": "无法生成二维码",
   "widget.copyHint": "点击地址即可复制",
   "widget.copied": "已复制到剪贴板",
-  "widget.idleHint": "打开「服务」开关后 tailcat 会启动；它一打印地址，二维码就出现在这里。"
+  "widget.idleHint": "打开「服务」开关后 tailcat 会启动；它一打印地址，二维码就出现在这里。",
+  "widget.stalledHint": "unit 已经在运行，但还没打印地址。它的输出在 `journalctl --user -u omarchy-tailcat` 里。"
 }
