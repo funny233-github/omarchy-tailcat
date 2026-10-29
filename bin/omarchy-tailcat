@@ -34,6 +34,12 @@ if [[ -r $conf ]]; then
   source "$conf"
 fi
 
+# The bar widget reads this to light up while a session is listening; it holds
+# "address<TAB>command". The last address wins, so two concurrent servers share
+# one icon.
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-tailcat"
+session_file="$state_dir/session"
+
 usage() {
   cat <<'USAGE'
 Usage: omarchy-tailcat [OPTIONS] [TAILCAT-ARGS...]
@@ -145,12 +151,13 @@ describe_command() {
   printf '%s' "$text"
 }
 
+command_text=$(describe_command)
+# The helper puts it on the card; the watcher spawns the helper.
+export TAILCAT_COMMAND_TEXT=$command_text
+
 show_qr() {
   local address=$1
   [[ $qr_mode == "off" ]] && return 0
-  local command_text
-  command_text=$(describe_command)
-  export TAILCAT_COMMAND_TEXT=$command_text
   # The terminal code needs no shell round trip, so it goes first and the card
   # second in "both" mode: the code is already on screen when the card fades in.
   if [[ $qr_mode == "ansi" || $qr_mode == "both" ]]; then
@@ -167,6 +174,11 @@ show_qr() {
 #   # 🐈 Server listening with saved key "default": tc...
 # Match the address itself rather than the wording, which the Rust port and
 # the Go reference share but may reflow.
+record_session() {
+  mkdir -p "$state_dir" 2>/dev/null || return 0
+  printf '%s\t%s\n' "$1" "$TAILCAT_COMMAND_TEXT" >"$session_file" 2>/dev/null || true
+}
+
 seen_addresses=()
 watch_errors() {
   local line address known
@@ -179,6 +191,7 @@ watch_errors() {
       [[ $known == "$address" ]] && continue 2
     done
     seen_addresses+=("$address")
+    record_session "$address"
     show_qr "$address"
   done
 }
@@ -197,6 +210,8 @@ cleanup() {
   [[ -n $pid ]] && kill "$pid" 2>/dev/null
   wait 2>/dev/null
   rm -rf "$tmpdir"
+  # The icon should stop claiming a live session once this wrapper is done.
+  [[ -n ${session_file:-} ]] && rm -f "$session_file"
 }
 trap cleanup EXIT
 trap 'exit 130' INT

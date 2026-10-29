@@ -26,6 +26,10 @@ tailcat`); both print the same line.
   the address below it (click to copy), Esc or a click on the scrim to dismiss.
   Falls back to the shell catalog for its few strings (`i18n/en.json`,
   `i18n/zh-CN.json`).
+- `Widget.qml` + `QrGlyph.qml` — the bar icon: a QR glyph drawn from modules (no
+  font glyph needed) that turns accent-coloured while a tailcat session is
+  listening. Click it to show the code for that session, or for the address on
+  the clipboard when nothing is running.
 
 If the shell is not running (a bare TTY, a shell restart) the terminal code is
 printed instead, so the wrapper never leaves you without the QR.
@@ -43,6 +47,7 @@ printed instead, so the wrapper never leaves you without the QR.
 
 ```bash
 omarchy plugin add <this-repo-url> --enable
+omarchy plugin enable local.tailcat --section right   # bar icon; skip it to go bar-less
 ```
 
 Manual install (a development checkout, or a local directory):
@@ -51,7 +56,7 @@ Manual install (a development checkout, or a local directory):
 git clone <this-repo-url> ~/.config/omarchy/plugins/local.tailcat
 chmod +x ~/.config/omarchy/plugins/local.tailcat/bin/*   # a hand-copied checkout may lose this
 omarchy-shell shell rescanPlugins
-omarchy plugin enable local.tailcat
+omarchy plugin enable local.tailcat --section right
 ```
 
 Then make `tailcat` run the wrapper. A shell function is the reliable way,
@@ -79,6 +84,30 @@ ln -sfn ~/.config/omarchy/plugins/local.tailcat/bin/omarchy-tailcat ~/.local/bin
 ```
 
 That prints a QR code in the terminal and needs no shell plugin at all.
+
+## The bar icon
+
+`omarchy-tailcat` writes the last address it saw to
+`~/.local/state/omarchy-tailcat/session` and deletes it when tailcat exits, so
+the bar icon can tell "a session is listening" from "nothing right now":
+
+- **Accent-coloured icon, address as tooltip** — a session is live. Click shows
+  that address's code.
+- **Dimmed icon** — nothing is running. Click shows the code for the address on
+  the clipboard.
+- Right-click re-reads the session file immediately.
+
+The plugin is one plugin with two surfaces (bar icon and overlay), and it is
+enabled through `shell.json` like any other. If you would rather not have the
+icon, remove its bar entry and keep the plugin enabled elsewhere, or the
+overlay loses its plugin too:
+
+```json
+{ "plugins": [ { "id": "local.tailcat" } ] }
+```
+
+Move the icon with `omarchy bar move local.tailcat --section left` and drop it
+with `omarchy bar move` / the Setup › Plugins screen.
 
 ## Configuration
 

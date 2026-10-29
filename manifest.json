@@ -5,11 +5,20 @@
   "version": "1.0.0",
   "author": "lia",
   "license": "MIT",
-  "description": "Shows the tailcat address printed by omarchy-tailcat as a scannable QR overlay. Summon with: omarchy-tailcat-qr <address>",
+  "description": "Shows the tailcat address printed by omarchy-tailcat as a scannable QR overlay, with a bar icon that lights up while a session is listening.",
   "kinds": [
-    "panel"
+    "panel",
+    "bar-widget"
   ],
   "entryPoints": {
-    "panel": "Panel.qml"
+    "panel": "Panel.qml",
+    "barWidget": "Widget.qml"
+  },
+  "barWidget": {
+    "displayName": "Tailcat",
+    "description": "QR code for your tailcat address: click for the running session, or for the address on the clipboard.",
+    "category": "Network",
+    "allowMultiple": false,
+    "defaultSection": "right"
   }
 }

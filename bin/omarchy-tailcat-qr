@@ -46,6 +46,16 @@ for arg in "$@"; do
   esac
 done
 
+# Spawned from the bar icon or a hotkey there is no terminal to read, so a
+# failure also goes out as a notification instead of disappearing.
+fail() {
+  echo "omarchy-tailcat-qr: $1" >&2
+  if [[ ! -t 2 ]] && command -v omarchy-notification-send >/dev/null 2>&1; then
+    omarchy-notification-send "Tailcat QR: $1" >/dev/null 2>&1 || true
+  fi
+  exit 1
+}
+
 # Shared with the runner so both agree on what a tailcat address looks like.
 extract_address() {
   local fragment=$1
@@ -71,26 +81,17 @@ if [[ -z $address ]]; then
     address=$(wl-paste --no-newline 2>/dev/null)
   fi
 fi
-[[ -n $address ]] || {
-  echo "omarchy-tailcat-qr: no address given and the clipboard is empty" >&2
-  exit 2
-}
+[[ -n $address ]] || fail "no address given and the clipboard is empty"
 
 # Clipboard contents are unpredictable, so encode only the address found in
 # them rather than whatever happened to be copied.
 if ! [[ $address =~ ^tc[0-9A-Za-z_-]{32,}$ ]]; then
   extracted=$(extract_address "$address" || true)
-  [[ -n $extracted ]] || {
-    echo "omarchy-tailcat-qr: no tailcat address found in that text" >&2
-    exit 2
-  }
+  [[ -n $extracted ]] || fail "no tailcat address found in that text"
   address=$extracted
 fi
 
-if ! command -v qrencode >/dev/null 2>&1; then
-  echo "omarchy-tailcat-qr: qrencode is not installed (omarchy-pkg-add qrencode)" >&2
-  exit 1
-fi
+command -v qrencode >/dev/null 2>&1 || fail "qrencode is not installed (omarchy-pkg-add qrencode)"
 
 # ASCII prints two characters per module ("##" or "  "), so collapsing each
 # pair to one 0/1 value yields a square matrix the shell draws with native

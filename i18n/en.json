@@ -6,5 +6,6 @@
   "panel.closeHint": "Esc closes this card",
   "panel.loading": "Rendering the QR code…",
   "panel.noAddress": "No tailcat address to show",
-  "panel.qrFailed": "Could not render the QR code"
+  "panel.qrFailed": "Could not render the QR code",
+  "widget.idle": "Click for the tailcat address on the clipboard"
 }

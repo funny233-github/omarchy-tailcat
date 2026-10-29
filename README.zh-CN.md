@@ -21,6 +21,9 @@ Go 原版 `tailcat` 和 Rust 版（`cargo install tailcat`）都适用——两�
   就读剪贴板。
 - `Panel.qml` —— 浮层本体：深色遮罩上逐模块用原生矩形画出二维码，下面是地址
   （点一下即复制），按 Esc 或点遮罩关闭。文案走插件自带的 `i18n/` 目录。
+- `Widget.qml` + `QrGlyph.qml` —— 顶栏图标：用模块拼出的二维码小图标（不依赖字体
+  glyph），有 tailcat 会话在监听时变成强调色。点它显示当前会话的码；没在运行时
+  显示剪贴板里的地址。
 
 shell 没在运行时（纯 TTY、shell 正在重启）会自动退回终端里的二维码，不会让你
 看不到码。
@@ -38,6 +41,7 @@ shell 没在运行时（纯 TTY、shell 正在重启）会自动退回终端里�
 
 ```bash
 omarchy plugin add <本仓库地址> --enable
+omarchy plugin enable local.tailcat --section right   # 放到顶栏右侧；不想要图标就跳过
 ```
 
 手动安装（本地开发目录也适用）：
@@ -46,7 +50,7 @@ omarchy plugin add <本仓库地址> --enable
 git clone <本仓库地址> ~/.config/omarchy/plugins/local.tailcat
 chmod +x ~/.config/omarchy/plugins/local.tailcat/bin/*   # 手工拷贝的目录可能会丢执行位
 omarchy-shell shell rescanPlugins
-omarchy plugin enable local.tailcat
+omarchy plugin enable local.tailcat --section right
 ```
 
 然后让 `tailcat` 走这个包装脚本。推荐用 shell 函数，它不受 PATH 顺序影响——
@@ -72,6 +76,26 @@ ln -sfn ~/.config/omarchy/plugins/local.tailcat/bin/omarchy-tailcat ~/.local/bin
 ```
 
 完全不需要 shell 插件，直接在终端里出码。
+
+## 顶栏图标
+
+`omarchy-tailcat` 会把最近一次看到的地址写进
+`~/.local/state/omarchy-tailcat/session`，tailcat 退出时删掉，所以图标能区分
+「有会话在监听」和「现在没有」：
+
+- **强调色图标 + 悬浮显示地址** —— 有会话在跑；点一下显示这个地址的码。
+- **变暗的图标** —— 没在跑；点一下显示剪贴板里的地址。
+- 右键立刻重读一次会话文件。
+
+图标和浮层是同一个插件的两个面，仍然由 `shell.json` 决定启用状态。如果你不想要
+图标，把顶栏里那一项去掉、把插件挂在别处即可，否则浮层也会跟着被禁用：
+
+```json
+{ "plugins": [ { "id": "local.tailcat" } ] }
+```
+
+挪位置用 `omarchy bar move local.tailcat --section left`，去掉图标用 `omarchy bar` 或
+设置里的 Plugins 页面。
 
 ## 配置
 
