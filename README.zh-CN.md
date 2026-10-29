@@ -83,7 +83,7 @@ ln -sfn ~/.config/omarchy/plugins/local.tailcat/bin/omarchy-tailcat ~/.local/bin
 tailcat 打印地址后出现的二维码。
 
 1. 点图标 → 弹窗打开，处于未启动状态。
-2. 填参数（`serve 8080`，留空就是普通的接收端），按 **启动**。
+2. 参数框默认就是 `serve 20`，改成你要的（留空就是普通的接收端），按 **启动**。
 3. tailcat 起来，状态从「启动中…」变成「监听中」，地址变成二维码显示在下面，
    地址本身可以点击复制。
 4. **停止**结束会话。关掉弹窗不影响运行——图标保持强调色，悬浮显示地址。
@@ -91,7 +91,7 @@ tailcat 打印地址后出现的二维码。
 参数框就是插件的 `args` 设置，会记住：
 
 ```bash
-omarchy bar set local.tailcat args "serve 8080"
+omarchy bar set local.tailcat args "serve 20"
 omarchy bar get local.tailcat args
 ```
 

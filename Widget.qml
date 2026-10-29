@@ -31,6 +31,10 @@ BarWidget {
     return stateHome + "/omarchy-tailcat/session"
   }
 
+  // Ports the bar app serves before anyone types anything. tailcat serves
+  // them through the tunnel, so a low port needs no privileges here.
+  readonly property string defaultArgs: "serve 20"
+
   // A command that replaces the bundled wrapper entirely. Blank (the default)
   // runs the wrapper with --qr=off, which keeps the code in this popup instead
   // of spawning the floating overlay.
@@ -101,7 +105,7 @@ BarWidget {
     if (root.commandSetting !== "") argv = root.commandSetting.split(/\s+/)
     else argv = ["bash", root.pluginDir + "/bin/omarchy-tailcat", "--qr=off"]
 
-    var extra = String(root.argsField.text || "").trim()
+    var extra = String(argsField.text || "").trim()
     if (extra !== "") argv = argv.concat(extra.split(/\s+/))
     return argv
   }
@@ -111,7 +115,14 @@ BarWidget {
     error = ""
     lastLine = ""
     address = ""
-    runner.command = argvForRun()
+    var command
+    try {
+      command = argvForRun()
+    } catch (e) {
+      error = String(e)
+      return
+    }
+    runner.command = command
     runner.running = true
     running = true
     openPanel()
@@ -314,7 +325,7 @@ BarWidget {
           TextField {
             id: argsField
             Layout.fillWidth: true
-            text: String(root.setting("args", "") || "")
+            text: String(root.setting("args", root.defaultArgs) || "")
             placeholderText: strings.t("widget.argsPlaceholder")
             font.pixelSize: Style.font.bodySmall
             verticalPadding: Style.spacing.inputPaddingY
@@ -325,7 +336,7 @@ BarWidget {
               // config reload nobody asked for.
               if (root.running) return
               var value = String(text || "").trim()
-              if (value === String(root.setting("args", "") || "").trim()) return
+              if (value === String(root.setting("args", root.defaultArgs) || "").trim()) return
               Quickshell.execDetached(["omarchy", "bar", "set", "local.tailcat", "args", value])
             }
             Keys.onEscapePressed: root.close()

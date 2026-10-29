@@ -10,9 +10,9 @@
 # TAILCAT_BIN=/usr/local/bin/tailcat
 
 # Arguments added to every run, before the ones typed on the command line:
-#   tailcat serve 8080   ->   tailcat serve 8080
-#   tailcat              ->   tailcat serve 8080
-# TAILCAT_ARGS="serve 8080"
+#   tailcat serve 20     ->   tailcat serve 20
+#   tailcat              ->   tailcat serve 20
+# TAILCAT_ARGS="serve 20"
 
 # Where the QR code goes:
 #   overlay  floating card in the Omarchy shell (falls back to the terminal)

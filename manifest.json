@@ -21,7 +21,7 @@
     "allowMultiple": false,
     "defaultSection": "right",
     "defaults": {
-      "args": "",
+      "args": "serve 20",
       "command": ""
     },
     "schema": [
@@ -29,7 +29,7 @@
         "key": "args",
         "type": "string",
         "label": "Arguments for tailcat (e.g. serve 8080)",
-        "defaultValue": ""
+        "defaultValue": "serve 20"
       },
       {
         "key": "command",
