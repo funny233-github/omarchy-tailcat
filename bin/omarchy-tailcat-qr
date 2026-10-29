@@ -1,0 +1,145 @@
+#!/bin/bash
+
+# omarchy-tailcat-qr: show a tailcat address as a QR code.
+#
+#   omarchy-tailcat-qr [ADDRESS]         summon the Omarchy overlay
+#   omarchy-tailcat-qr --ansi ADDRESS    print an UTF-8 code on stdout
+#   omarchy-tailcat-qr --matrix ADDRESS  print the 0/1 module matrix on stdout
+#   omarchy-tailcat-qr --extract TEXT    print the address found in TEXT
+#
+# Without ADDRESS the address is read from the clipboard. The overlay is the
+# default view; when the shell cannot show it the code falls back to the
+# terminal instead of failing, so this works from a bare TTY too.
+
+set -u -o pipefail
+
+PLUGIN_ID="local.tailcat"
+# A tailcat address is "tc" plus the body of the keys the server printed: ~70
+# characters for an ephemeral key, longer when a region or DNS name is
+# embedded. The leading group keeps "tcp..." style words from matching.
+ADDRESS_PATTERN='(^|[^A-Za-z0-9_-])(tc[0-9A-Za-z_-]{32,})'
+# "UTF8" prints each module as one column of half-height blocks, so an
+# 80-column terminal does not wrap the code. Override to taste.
+ANSI_ARGS=${TAILCAT_ANSI_ARGS:-"--type UTF8 --margin 2"}
+
+usage() {
+  cat <<'USAGE'
+Usage: omarchy-tailcat-qr [--ansi|--matrix|--extract] [ADDRESS]
+
+  ADDRESS              tailcat address to encode (default: the clipboard)
+  --ansi               print an UTF-8 QR code on stdout instead of the overlay
+  --matrix             print the QR module matrix (0/1 rows) on stdout
+  --extract TEXT       print the tailcat address found in TEXT
+USAGE
+}
+
+mode="overlay"
+address=""
+for arg in "$@"; do
+  case "$arg" in
+    --ansi) mode="ansi" ;;
+    --matrix) mode="matrix" ;;
+    --extract) mode="extract" ;;
+    --help | -h) usage; exit 0 ;;
+    --*) echo "omarchy-tailcat-qr: unknown option: $arg" >&2; usage >&2; exit 2 ;;
+    *) address=$arg ;;
+  esac
+done
+
+# Shared with the runner so both agree on what a tailcat address looks like.
+extract_address() {
+  local fragment=$1
+  [[ $fragment =~ $ADDRESS_PATTERN ]] || return 1
+  printf '%s' "${BASH_REMATCH[2]}"
+}
+
+if [[ $mode == "extract" ]]; then
+  [[ -n $address ]] || { echo "omarchy-tailcat-qr: --extract needs some text" >&2; exit 2; }
+  extract_address "$address"
+  exit $?
+fi
+
+json_escape() {
+  local value=$1
+  value=${value//\\/\\\\}
+  value=${value//\"/\\\"}
+  printf '%s' "$value"
+}
+
+if [[ -z $address ]]; then
+  if command -v wl-paste >/dev/null 2>&1; then
+    address=$(wl-paste --no-newline 2>/dev/null)
+  fi
+fi
+[[ -n $address ]] || {
+  echo "omarchy-tailcat-qr: no address given and the clipboard is empty" >&2
+  exit 2
+}
+
+# Clipboard contents are unpredictable, so encode only the address found in
+# them rather than whatever happened to be copied.
+if ! [[ $address =~ ^tc[0-9A-Za-z_-]{32,}$ ]]; then
+  extracted=$(extract_address "$address" || true)
+  [[ -n $extracted ]] || {
+    echo "omarchy-tailcat-qr: no tailcat address found in that text" >&2
+    exit 2
+  }
+  address=$extracted
+fi
+
+if ! command -v qrencode >/dev/null 2>&1; then
+  echo "omarchy-tailcat-qr: qrencode is not installed (omarchy-pkg-add qrencode)" >&2
+  exit 1
+fi
+
+# ASCII prints two characters per module ("##" or "  "), so collapsing each
+# pair to one 0/1 value yields a square matrix the shell draws with native
+# rectangles. Margin 4 is the spec quiet zone; many scanners refuse a code
+# without it.
+print_matrix() {
+  local ascii line row column
+  ascii=$(printf '%s' "$1" | qrencode --type ASCII --margin 4 --output -) || return 1
+  while IFS= read -r line; do
+    [[ -n $line ]] || continue
+    row=""
+    for ((column = 0; column < ${#line}; column += 2)); do
+      if [[ ${line:column:2} == *"#"* ]]; then row+="1"; else row+="0"; fi
+    done
+    printf '%s\n' "$row"
+  done <<<"$ascii"
+}
+
+print_ansi() {
+  # shellcheck disable=SC2086  # ANSI_ARGS is a list of qrencode flags
+  printf '%s' "$1" | qrencode $ANSI_ARGS --output -
+}
+
+summon_overlay() {
+  # The payload carries the address and the command that produced it, so the
+  # card can say what is listening. Both are escaped into a body built only
+  # from quoted strings.
+  local payload output
+  payload=$(printf '{"address":"%s","command":"%s"}' \
+    "$(json_escape "$1")" "$(json_escape "${2:-}")")
+  output=$(omarchy-shell shell summon "$PLUGIN_ID" "$payload" 2>/dev/null) || return 1
+  [[ $output == "ok" ]]
+}
+
+case "$mode" in
+  matrix)
+    print_matrix "$address"
+    ;;
+  ansi)
+    print_ansi "$address"
+    ;;
+  overlay)
+    if summon_overlay "$address" "${TAILCAT_COMMAND_TEXT:-}"; then
+      exit 0
+    fi
+    # No shell running (a TTY session, a shell restart): the terminal is
+    # still a fine place to show the code.
+    printf '\n%s\n' "$address" >&2
+    print_ansi "$address" >&2
+    printf '\n' >&2
+    ;;
+esac

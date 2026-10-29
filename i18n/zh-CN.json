@@ -1,0 +1,9 @@
+{
+  "panel.scan": "扫描二维码即可连接",
+  "panel.copyHint": "点击地址即可复制",
+  "panel.copied": "已复制到剪贴板",
+  "panel.closeHint": "按 Esc 关闭",
+  "panel.loading": "正在生成二维码…",
+  "panel.noAddress": "没有可显示的 tailcat 地址",
+  "panel.qrFailed": "无法生成二维码"
+}

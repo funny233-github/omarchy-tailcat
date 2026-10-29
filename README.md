@@ -1,0 +1,156 @@
+# Tailcat QR — an Omarchy plugin
+
+Tailcat prints its address on stderr whenever it starts listening. This plugin
+turns that address into a scannable QR code the moment it appears: a floating
+card in the Omarchy shell instead of copying the address into `qrencode` by
+hand. Command and arguments are configurable.
+
+Works with the Go reference `tailcat` and with the Rust port (`cargo install
+tailcat`); both print the same line.
+
+```
+# 🐈 Server listening with new address: tcomFwWCCcjS5nKNqAod034...
+                                      └── encoded, drawn, done
+```
+
+## What it does
+
+- `bin/omarchy-tailcat` — a drop-in `tailcat` wrapper. It passes every argument
+  through untouched, watches **stderr** for the address (stdout stays a clean
+  byte stream, so `omarchy-tailcat > received.txt` still receives data), and
+  renders the address the first time each one shows up.
+- `bin/omarchy-tailcat-qr` — shows a QR code for an address: the overlay card
+  via `omarchy-shell shell summon`, or an UTF-8 code in the terminal. With no
+  address it reads the clipboard.
+- `Panel.qml` — the overlay: the code drawn module by module on a dark scrim,
+  the address below it (click to copy), Esc or a click on the scrim to dismiss.
+  Falls back to the shell catalog for its few strings (`i18n/en.json`,
+  `i18n/zh-CN.json`).
+
+If the shell is not running (a bare TTY, a shell restart) the terminal code is
+printed instead, so the wrapper never leaves you without the QR.
+
+## Requirements
+
+| Package | Why |
+|---|---|
+| Omarchy 4 (`omarchy-shell`) | hosts the overlay card |
+| `qrencode` | encoding; already part of Omarchy (`omarchy install`/base packages) |
+| `bash` | the wrappers |
+| `wl-clipboard` | `--copy` from the card and the clipboard default of `omarchy-tailcat-qr`; part of Omarchy |
+
+## Install
+
+```bash
+omarchy plugin add <this-repo-url> --enable
+```
+
+Manual install (a development checkout, or a local directory):
+
+```bash
+git clone <this-repo-url> ~/.config/omarchy/plugins/local.tailcat
+chmod +x ~/.config/omarchy/plugins/local.tailcat/bin/*   # a hand-copied checkout may lose this
+omarchy-shell shell rescanPlugins
+omarchy plugin enable local.tailcat
+```
+
+Then make `tailcat` run the wrapper. A shell function is the reliable way,
+because it works regardless of where the real binary sits in `PATH` — add this
+to `~/.bashrc` or `~/.zshrc`:
+
+```bash
+tailcat() { "$HOME/.config/omarchy/plugins/local.tailcat/bin/omarchy-tailcat" "$@"; }
+```
+
+Open a new terminal (or `source` the file) and run `tailcat` as usual. The
+wrapper skips itself when it resolves the real binary, so there is no
+recursion.
+
+Alternative, if `~/.local/bin` comes **before** the real `tailcat` in `PATH`:
+
+```bash
+ln -sfn ~/.config/omarchy/plugins/local.tailcat/bin/omarchy-tailcat ~/.local/bin/tailcat
+```
+
+### Try it without installing a plugin
+
+```bash
+~/.config/omarchy/plugins/local.tailcat/bin/omarchy-tailcat --qr=ansi serve 8080
+```
+
+That prints a QR code in the terminal and needs no shell plugin at all.
+
+## Configuration
+
+`~/.config/omarchy-tailcat/config` (or `$XDG_CONFIG_HOME/omarchy-tailcat/config`),
+plain shell assignments. See [`examples/config`](examples/config).
+
+```bash
+TAILCAT_BIN=/usr/local/bin/tailcat   # the real binary (default: tailcat from PATH)
+TAILCAT_ARGS="serve 8080"            # arguments added to every run
+TAILCAT_QR_MODE=overlay              # overlay | ansi | both | off
+TAILCAT_ANSI_ARGS="--type UTF8 --margin 2"
+```
+
+`TAILCAT_ARGS` is split on whitespace and comes first, so flags typed on the
+command line win:
+
+```bash
+tailcat                  # runs: tailcat serve 8080
+tailcat serve all        # runs: tailcat serve 8080 serve all  (drop TAILCAT_ARGS for this)
+```
+
+Per-run overrides:
+
+```bash
+tailcat --qr=ansi serve 8080     # terminal code for this run
+tailcat --no-qr                  # plain wrapper, no code
+tailcat --exec /opt/tailcat/tc   # another binary
+tailcat --qr-help                # wrapper usage
+tailcat -- serve 8080            # stop parsing, everything goes to tailcat
+```
+
+## Standalone QR and a hotkey
+
+```bash
+omarchy-tailcat-qr                # code for the address on the clipboard
+omarchy-tailcat-qr tc...          # code for an address
+omarchy-tailcat-qr --ansi tc...   # terminal code, no shell involved
+```
+
+Bind it in `~/.config/hypr/bindings.lua`:
+
+```lua
+o.bind("SUPER + SHIFT + Q", "Tailcat QR", "omarchy-tailcat-qr")
+```
+
+## How it works
+
+1. The wrapper runs `tailcat` with only its stderr piped through a reader, so
+   tailcat's data stream on stdout is never touched.
+2. Each stderr line is echoed unchanged, then matched against
+   `tc[0-9A-Za-z_-]{32,}` — the address shape shared by both implementations,
+   matched on the address instead of the surrounding wording.
+3. A new address is handed to `omarchy-tailcat-qr`, which (a) runs
+   `qrencode --type ASCII`, collapses each `##`/`  ` pair into a `0`/`1` module
+   matrix with the spec quiet zone, and (b) summons the overlay with
+   `omarchy-shell shell summon local.tailcat '{"address":…,"command":…}'`.
+4. The panel draws that matrix with native rectangles — no temporary images,
+   no image cache to race — and falls back to `qrencode --type UTF8` in the
+   terminal when the shell cannot show the card.
+
+The overlay receives the address in its payload; it never runs a command, and
+the `command` field is only displayed.
+
+## Notes
+
+- A tailcat address is a bearer secret: knowing it is what grants access. The
+  QR encodes exactly that string, so be mindful when sharing the screen.
+- The terminal fallback prints tailcat's own address line above the code, so it
+  remains copy-pasteable.
+- `local.tailcat` is the plugin id; the scripts call it by that name, so keep
+  it if you fork this.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

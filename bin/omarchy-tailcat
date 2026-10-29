@@ -1,0 +1,217 @@
+#!/bin/bash
+
+# omarchy-tailcat: run tailcat and show its address as a QR code the moment it
+# is printed, instead of copying the address into qrencode by hand.
+#
+#   omarchy-tailcat [TAILCAT-ARGS...]
+#   omarchy-tailcat --exec /path/to/tailcat -- serve 8080
+#
+# Every argument is passed through to tailcat untouched, so the wrapper is
+# drop-in: alias tailcat=omarchy-tailcat (see README). tailcat's stdout is
+# never touched, so `omarchy-tailcat > received.txt` still receives data:
+# tailcat prints its address on stderr, which is what this wrapper watches.
+#
+# Configuration lives in ${XDG_CONFIG_HOME:-~/.config}/omarchy-tailcat/config
+# as plain shell assignments (see examples/config).
+
+set -u -o pipefail
+
+self_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+helper="$self_dir/omarchy-tailcat-qr"
+conf="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy-tailcat/config"
+
+# Defaults; the config file below may override any of them.
+TAILCAT_BIN=${TAILCAT_BIN:-tailcat}
+TAILCAT_ARGS=${TAILCAT_ARGS:-}
+# overlay: floating card in the Omarchy shell (falls back to the terminal)
+# ansi:    ASCII art in this terminal
+# both:    card plus terminal code
+# off:     no QR, a plain tailcat wrapper
+TAILCAT_QR_MODE=${TAILCAT_QR_MODE:-overlay}
+
+if [[ -r $conf ]]; then
+  # shellcheck source=/dev/null
+  source "$conf"
+fi
+
+usage() {
+  cat <<'USAGE'
+Usage: omarchy-tailcat [OPTIONS] [TAILCAT-ARGS...]
+
+Runs tailcat and renders its tailcat address as a QR code automatically.
+Options are consumed by the wrapper; everything else goes to tailcat.
+
+  --qr[=MODE]   how to show the code: overlay (default), ansi, both, off
+  --no-qr       same as --qr=off
+  --exec BIN    tailcat binary to run (default: $TAILCAT_BIN, else "tailcat")
+  --qr-help     show this help
+  --            stop parsing: the rest is passed to tailcat verbatim
+
+Config: ~/.config/omarchy-tailcat/config (honours XDG_CONFIG_HOME)
+  TAILCAT_BIN, TAILCAT_ARGS, TAILCAT_QR_MODE, TAILCAT_ANSI_ARGS
+USAGE
+}
+
+# A plugin checkout is normally executable, but a hand-copied one may not be:
+# fall back to running the helper through bash rather than failing mysteriously.
+run_helper() {
+  if [[ -x $helper ]]; then "$helper" "$@"; else bash "$helper" "$@"; fi
+}
+
+qr_mode=$TAILCAT_QR_MODE
+tailcat_bin=$TAILCAT_BIN
+passthrough=()
+
+while (( $# )); do
+  case "$1" in
+    --qr-help | -h) usage; exit 0 ;;
+    --no-qr) qr_mode="off" ;;
+    --qr) qr_mode="overlay" ;;
+    --qr=*) qr_mode="${1#*=}" ;;
+    --exec)
+      shift
+      tailcat_bin=${1:-}
+      [[ -n $tailcat_bin ]] || { echo "omarchy-tailcat: --exec needs a binary" >&2; exit 2; }
+      ;;
+    --exec=*) tailcat_bin="${1#*=}" ;;
+    --)
+      shift
+      passthrough+=("$@")
+      break
+      ;;
+    *)
+      passthrough+=("$1")
+      ;;
+  esac
+  shift
+done
+
+case "$qr_mode" in
+  overlay | ansi | both | off) ;;
+  *)
+    echo "omarchy-tailcat: --qr must be overlay, ansi, both or off (got: $qr_mode)" >&2
+    exit 2
+    ;;
+esac
+
+# Resolve the real tailcat. A bare name goes through PATH, but a path that
+# points back at this wrapper (a symlink or an alias installed as "tailcat")
+# would recurse forever, so those are skipped.
+real_tailcat() {
+  local candidate=$1 resolved
+  if [[ $candidate == */* ]]; then
+    [[ -x $candidate ]] || return 1
+    resolved=$(readlink -f -- "$candidate")
+    [[ $resolved == "$(readlink -f -- "${BASH_SOURCE[0]}")" ]] && return 1
+    printf '%s' "$resolved"
+    return 0
+  fi
+  local candidates
+  candidates=$(type -aP -- "$candidate" 2>/dev/null) || return 1
+  while IFS= read -r resolved; do
+    [[ -n $resolved ]] || continue
+    resolved=$(readlink -f -- "$resolved")
+    [[ $resolved == "$(readlink -f -- "${BASH_SOURCE[0]}")" ]] && continue
+    printf '%s' "$resolved"
+    return 0
+  done <<<"$candidates"
+  return 1
+}
+
+if ! bin=$(real_tailcat "$tailcat_bin"); then
+  echo "omarchy-tailcat: cannot find the tailcat binary \"$tailcat_bin\"." >&2
+  echo "Set TAILCAT_BIN=/path/to/tailcat in $conf" >&2
+  exit 127
+fi
+
+# Default arguments from the config come first so the ones typed on the
+# command line win where tailcat honours "last flag wins".
+command_line=("$bin")
+if [[ -n $TAILCAT_ARGS ]]; then
+  read -r -a configured <<<"$TAILCAT_ARGS"
+  command_line+=("${configured[@]}")
+fi
+command_line+=("${passthrough[@]}")
+
+# Describe the run for the QR card, using the binary name the user typed
+# rather than the absolute path the wrapper resolved.
+describe_command() {
+  local part text=""
+  for part in "${command_line[@]}"; do
+    # Trim the absolute path back to the binary name the user typed.
+    [[ $part == "$bin" ]] && part=${tailcat_bin:-$part}
+    text+="${text:+ }$part"
+  done
+  printf '%s' "$text"
+}
+
+show_qr() {
+  local address=$1
+  [[ $qr_mode == "off" ]] && return 0
+  local command_text
+  command_text=$(describe_command)
+  export TAILCAT_COMMAND_TEXT=$command_text
+  # The terminal code needs no shell round trip, so it goes first and the card
+  # second in "both" mode: the code is already on screen when the card fades in.
+  if [[ $qr_mode == "ansi" || $qr_mode == "both" ]]; then
+    printf '\n%s\n' "$address" >&2
+    run_helper --ansi "$address" >&2
+    printf '\n' >&2
+  fi
+  [[ $qr_mode == "ansi" ]] && return 0
+  run_helper "$address" >&2
+}
+
+# tailcat's address line looks like:
+#   # 🐈 Server listening with new address: tc...
+#   # 🐈 Server listening with saved key "default": tc...
+# Match the address itself rather than the wording, which the Rust port and
+# the Go reference share but may reflow.
+seen_addresses=()
+watch_errors() {
+  local line address known
+  while IFS= read -r line; do
+    printf '%s\n' "$line" >&2
+    [[ $line == *tc* ]] || continue
+    address=$(run_helper --extract "$line" 2>/dev/null) || continue
+    [[ -n $address ]] || continue
+    for known in "${seen_addresses[@]+"${seen_addresses[@]}"}"; do
+      [[ $known == "$address" ]] && continue 2
+    done
+    seen_addresses+=("$address")
+    show_qr "$address"
+  done
+}
+
+tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/omarchy-tailcat.XXXXXX") || exit 1
+fifo="$tmpdir/stderr"
+if ! mkfifo "$fifo"; then
+  rm -rf "$tmpdir"
+  exit 1
+fi
+
+pid=""
+watcher=""
+cleanup() {
+  [[ -n $watcher ]] && kill "$watcher" 2>/dev/null
+  [[ -n $pid ]] && kill "$pid" 2>/dev/null
+  wait 2>/dev/null
+  rm -rf "$tmpdir"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# tailcat writes the address to stderr, so only stderr is piped through the
+# watcher: stdout stays a clean byte stream for pipes and redirects.
+"${command_line[@]}" 2>"$fifo" &
+pid=$!
+watch_errors <"$fifo" &
+watcher=$!
+
+status=0
+wait "$pid" || status=$?
+wait "$watcher" 2>/dev/null
+watcher=""
+pid=""
+exit "$status"

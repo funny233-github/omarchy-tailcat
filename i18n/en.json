@@ -1,0 +1,10 @@
+{
+  "panel.title": "Tailcat",
+  "panel.scan": "Scan to connect",
+  "panel.copyHint": "Click the address to copy it",
+  "panel.copied": "Copied to the clipboard",
+  "panel.closeHint": "Esc closes this card",
+  "panel.loading": "Rendering the QR code…",
+  "panel.noAddress": "No tailcat address to show",
+  "panel.qrFailed": "Could not render the QR code"
+}

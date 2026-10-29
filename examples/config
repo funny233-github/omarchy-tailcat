@@ -1,0 +1,26 @@
+# Example ~/.config/omarchy-tailcat/config
+#
+# Plain shell assignments, read by bin/omarchy-tailcat on every run. Copy this
+# file into place and uncomment what you want to change; everything here is
+# optional.
+
+# The real tailcat binary. Default "tailcat", resolved through PATH with this
+# wrapper skipped, so the Rust port (cargo install tailcat) and the Go
+# reference both work. Pin a path if you keep several builds around.
+# TAILCAT_BIN=/usr/local/bin/tailcat
+
+# Arguments added to every run, before the ones typed on the command line:
+#   tailcat serve 8080   ->   tailcat serve 8080
+#   tailcat              ->   tailcat serve 8080
+# TAILCAT_ARGS="serve 8080"
+
+# Where the QR code goes:
+#   overlay  floating card in the Omarchy shell (falls back to the terminal)
+#   ansi     ASCII art right below tailcat's output in this terminal
+#   both     terminal code plus the card
+#   off      plain tailcat, no code
+# TAILCAT_QR_MODE=overlay
+
+# qrencode flags for the terminal (--ansi) mode. "UTF8" prints one column per
+# module, which keeps an 80-column terminal from wrapping the code.
+# TAILCAT_ANSI_ARGS="--type UTF8 --margin 2"

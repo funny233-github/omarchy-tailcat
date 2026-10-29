@@ -1,0 +1,143 @@
+# Tailcat QR —— Omarchy 插件
+
+tailcat 每次开始监听时都会把地址打在 stderr 上。这个插件在地址出现的那一刻就把它
+渲染成可扫描的二维码：直接在 Omarchy 桌面上浮出一张卡片，不用再复制地址、
+手动敲 `qrencode`。命令和参数都可以自定义。
+
+Go 原版 `tailcat` 和 Rust 版（`cargo install tailcat`）都适用——两者打印的是同一行。
+
+```
+# 🐈 Server listening with new address: tcomFwWCCcjS5nKNqAod034...
+                                      └── 自动编码、自动显示
+```
+
+## 做了什么
+
+- `bin/omarchy-tailcat` —— 可直接替换 `tailcat` 的包装脚本。参数原样透传，只监听
+  **stderr** 找地址（stdout 保持纯净，`omarchy-tailcat > received.txt` 照样能收数据），
+  每个新地址第一次出现时渲染一次。
+- `bin/omarchy-tailcat-qr` —— 给一个地址就能显示二维码：默认通过
+  `omarchy-shell shell summon` 浮出卡片，也可以在本终端里打印 UTF-8 二维码；不给地址
+  就读剪贴板。
+- `Panel.qml` —— 浮层本体：深色遮罩上逐模块用原生矩形画出二维码，下面是地址
+  （点一下即复制），按 Esc 或点遮罩关闭。文案走插件自带的 `i18n/` 目录。
+
+shell 没在运行时（纯 TTY、shell 正在重启）会自动退回终端里的二维码，不会让你
+看不到码。
+
+## 依赖
+
+| 包 | 用途 |
+|---|---|
+| Omarchy 4（`omarchy-shell`） | 承载浮层卡片 |
+| `qrencode` | 编码；Omarchy 基础包已带 |
+| `bash` | 两个脚本 |
+| `wl-clipboard` | 卡片里的复制、以及 `omarchy-tailcat-qr` 默认读剪贴板；Omarchy 已带 |
+
+## 安装
+
+```bash
+omarchy plugin add <本仓库地址> --enable
+```
+
+手动安装（本地开发目录也适用）：
+
+```bash
+git clone <本仓库地址> ~/.config/omarchy/plugins/local.tailcat
+chmod +x ~/.config/omarchy/plugins/local.tailcat/bin/*   # 手工拷贝的目录可能会丢执行位
+omarchy-shell shell rescanPlugins
+omarchy plugin enable local.tailcat
+```
+
+然后让 `tailcat` 走这个包装脚本。推荐用 shell 函数，它不受 PATH 顺序影响——
+写进 `~/.bashrc` 或 `~/.zshrc`：
+
+```bash
+tailcat() { "$HOME/.config/omarchy/plugins/local.tailcat/bin/omarchy-tailcat" "$@"; }
+```
+
+重开终端（或 `source` 一下），照旧敲 `tailcat` 即可。包装脚本在解析真正的
+tailcat 时会跳过自己，所以不会递归。
+
+另一种做法（仅当 `~/.local/bin` 在真正的 `tailcat` **之前**时才有效）：
+
+```bash
+ln -sfn ~/.config/omarchy/plugins/local.tailcat/bin/omarchy-tailcat ~/.local/bin/tailcat
+```
+
+### 不装插件先试一下
+
+```bash
+~/.config/omarchy/plugins/local.tailcat/bin/omarchy-tailcat --qr=ansi serve 8080
+```
+
+完全不需要 shell 插件，直接在终端里出码。
+
+## 配置
+
+`~/.config/omarchy-tailcat/config`（或 `$XDG_CONFIG_HOME/omarchy-tailcat/config`），
+内容是普通的 shell 赋值语句，见 [`examples/config`](examples/config)。
+
+```bash
+TAILCAT_BIN=/usr/local/bin/tailcat   # 真正的二进制（默认：PATH 里的 tailcat）
+TAILCAT_ARGS="serve 8080"            # 每次运行都附加的参数
+TAILCAT_QR_MODE=overlay              # overlay | ansi | both | off
+TAILCAT_ANSI_ARGS="--type UTF8 --margin 2"
+```
+
+`TAILCAT_ARGS` 按空白切分并排在最前面，所以命令行上写的参数在后面、优先级更高：
+
+```bash
+tailcat                  # 实际运行：tailcat serve 8080
+tailcat serve all        # 实际运行：tailcat serve 8080 serve all（这种情况请先清空 TAILCAT_ARGS）
+```
+
+单次运行的开关：
+
+```bash
+tailcat --qr=ansi serve 8080     # 这一次只在终端出码
+tailcat --no-qr                  # 纯透传，不出码
+tailcat --exec /opt/tailcat/tc   # 换一个二进制
+tailcat --qr-help                # 包装脚本自己的帮助
+tailcat -- serve 8080            # 停止解析，后面全部交给 tailcat
+```
+
+## 单独出码 + 快捷键
+
+```bash
+omarchy-tailcat-qr                # 剪贴板里的地址出码
+omarchy-tailcat-qr tc...          # 指定地址出码
+omarchy-tailcat-qr --ansi tc...   # 终端出码，不经过 shell
+```
+
+在 `~/.config/hypr/bindings.lua` 里绑一个键：
+
+```lua
+o.bind("SUPER + SHIFT + Q", "Tailcat QR", "omarchy-tailcat-qr")
+```
+
+## 工作原理
+
+1. 包装脚本只把 tailcat 的 stderr 接进一个读取循环，stdout 完全不动。
+2. 每行 stderr 原样转发，然后用 `tc[0-9A-Za-z_-]{32,}` 匹配地址——匹配地址本身
+   而不是前后文案，两种实现改了措辞也不影响。
+3. 新地址交给 `omarchy-tailcat-qr`：先用 `qrencode --type ASCII` 出码，把每个
+   `##`/`  ` 合并成一个 `0`/`1` 模块（含规范要求的静区），再用
+   `omarchy-shell shell summon local.tailcat '{"address":…,"command":…}'` 唤出浮层。
+4. 浮层用原生矩形逐模块绘制二维码——不落临时文件，也就没有图片缓存竞争；shell
+   不可用时退回终端的 `qrencode --type UTF8`。
+
+浮层只从 payload 里拿地址，不执行任何命令；`command` 字段仅用于显示是哪条命令
+在监听。
+
+## 注意
+
+- tailcat 地址就是通行凭证：知道地址就能连。二维码里正是这个字符串，投屏分享时
+  留意一下。
+- 终端兜底模式会先打印 tailcat 自己那行地址，二维码在下面，仍然方便复制。
+- 插件 id 是 `local.tailcat`，脚本按这个名字唤浮层；fork 之后要么改名改全，要么
+  保持不动。
+
+## 许可
+
+MIT，见 [LICENSE](LICENSE)。

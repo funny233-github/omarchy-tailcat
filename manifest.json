@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "local.tailcat",
+  "name": "Tailcat QR",
+  "version": "1.0.0",
+  "author": "lia",
+  "license": "MIT",
+  "description": "Shows the tailcat address printed by omarchy-tailcat as a scannable QR overlay. Summon with: omarchy-tailcat-qr <address>",
+  "kinds": [
+    "panel"
+  ],
+  "entryPoints": {
+    "panel": "Panel.qml"
+  }
+}
