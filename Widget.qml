@@ -230,6 +230,8 @@ BarWidget {
     var parsed = Model.parseMatrix(raw)
     qrRows = parsed.rows
     qrSize = parsed.size
+    console.log("[tailcat] matrix " + parsed.size + "x" + parsed.rows.length
+      + " modules=" + (parsed.size * parsed.size))
     if (parsed.size === 0) error = strings.t("widget.qrFailed")
   }
 
@@ -267,6 +269,7 @@ BarWidget {
         console.log("[tailcat] systemctl failed: " + root.error)
       }
       root.poll()
+      if (!addressProc.running) addressProc.running = true
     }
   }
 
@@ -282,37 +285,25 @@ BarWidget {
     onTriggered: root.copied = false
   }
 
-  FileView {
-    id: sessionFile
-
-    path: root.stateFile
-    blockLoading: true
-    printErrors: false
-    watchChanges: true
-    onLoaded: root.readSession(text())
-    onLoadFailed: root.readSession("")
-    onFileChanged: reload()
-  }
-
-  // Two polls for two sources: systemd for "is anything listening", the file
-  // for "which address is it". A change in either wakes the popup.
-  Timer {
-    interval: 2000
-    repeat: true
-    running: true
-    triggeredOnStart: true
-    onTriggered: {
-      root.poll()
-      sessionFile.reload()
-    }
+  // One read per tick. FileView's watchChanges only follows a file that
+  // existed when the view was created, which is exactly not the case after a
+  // stop: the wrapper deletes it and the next run creates a new one.
+  Process {
+    id: addressProc
+    command: ["/bin/cat", root.stateFile]
+    stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.onAddressRead(text) }
+    stderr: StdioCollector { waitForEnd: true }
   }
 
   // The wrapper writes "address<TAB>command"; the first field is all this
   // popup needs. Whether that address means anything is systemd's answer.
-  function readSession(raw) {
+  function onAddressRead(raw) {
     var line = String(raw || "").split("\n")[0]
     var fields = line.split("\t")
-    address = fields.length > 0 ? fields[0].trim() : ""
+    var found = fields.length > 0 ? String(fields[0]).trim() : ""
+    if (found === root.address) return
+    console.log("[tailcat] address: " + (found === "" ? "-" : found))
+    root.address = found
   }
 
   // --- bar icon ----------------------------------------------------------
@@ -340,8 +331,7 @@ BarWidget {
     }
 
     onPressed: function(buttonCode) {
-      if (buttonCode === Qt.RightButton) sessionFile.reload()
-      else root.toggle()
+      root.toggle()
     }
   }
 
