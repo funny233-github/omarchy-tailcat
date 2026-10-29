@@ -70,12 +70,17 @@ BarWidget {
   // Set once this run has printed an address: a session that worked and then
   // ended is a normal end, not a failure.
   property bool producedAddress: false
+  // The address this widget's own run printed. The wrapper's session file
+  // outlives a session that was killed outright, and showing that address back
+  // to the user as "still listening" is the one thing this popup must not do.
+  property string ownAddress: ""
 
   readonly property bool showingQr: qrSize > 0
   // A session started from the terminal counts too: the wrapper records it in
   // the session file the icon already watches.
   readonly property int heartbeatGrace: 20
   readonly property bool externalLive: externalAddress !== ""
+    && externalAddress !== ownAddress
     && clockTick >= 0
     && (Date.now() / 1000 - sessionStamp) < heartbeatGrace
   readonly property string liveAddress: running ? address : (externalLive ? externalAddress : "")
@@ -146,6 +151,7 @@ BarWidget {
     address = ""
     stopping = false
     producedAddress = false
+    ownAddress = ""
     var command
     try {
       command = argvForRun()
@@ -164,6 +170,13 @@ BarWidget {
     if (!runner.running) return
     stopping = true
     runner.running = false
+    // Stop means stop: waiting for the exit before clearing the popup leaves
+    // the code on screen, and the file the wrapper may have left behind would
+    // keep it there for the whole grace period. ownAddress stays, so that file
+    // is recognised as this run's rather than a session someone is still using.
+    running = false
+    address = ""
+    syncQr()
   }
 
   // The wrapper prints the address on stderr; the same handler reads both
@@ -175,6 +188,7 @@ BarWidget {
     if (found === "" || found === root.address) return
     console.log("[tailcat] address: " + found)
     root.producedAddress = true
+    root.ownAddress = found
     root.address = found
     root.syncQr()
   }
