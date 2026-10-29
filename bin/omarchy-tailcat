@@ -7,12 +7,16 @@
 #   omarchy-tailcat --exec /path/to/tailcat -- serve 8080
 #
 # Every argument is passed through to tailcat untouched, so the wrapper is
-# drop-in: alias tailcat=omarchy-tailcat (see README). tailcat's stdout is
+# drop-in: tailcat() { omarchy-tailcat "$@"; } (see README). tailcat's stdout is
 # never touched, so `omarchy-tailcat > received.txt` still receives data:
 # tailcat prints its address on stderr, which is what this wrapper watches.
 #
 # Configuration lives in ${XDG_CONFIG_HOME:-~/.config}/omarchy-tailcat/config
 # as plain shell assignments (see examples/config).
+#
+# Lifecycle: whoever started this script owns it. The bar app starts it through
+# systemd (systemd-run --user), which is what answers "is anything listening";
+# this script only reports the address it saw.
 
 set -u -o pipefail
 
@@ -34,9 +38,7 @@ if [[ -r $conf ]]; then
   source "$conf"
 fi
 
-# The bar widget reads this to light up while a session is listening; it holds
-# "address<TAB>command". The last address wins, so two concurrent servers share
-# one icon.
+# Where the address is left for the bar app. It holds one line: the address.
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-tailcat"
 session_file="$state_dir/session"
 
@@ -85,9 +87,7 @@ while (( $# )); do
       passthrough+=("$@")
       break
       ;;
-    *)
-      passthrough+=("$1")
-      ;;
+    *) passthrough+=("$1") ;;
   esac
   shift
 done
@@ -100,10 +100,10 @@ case "$qr_mode" in
     ;;
 esac
 
-# mise puts its command wrappers and shims at the front of Omarchy's PATH.
-# Those exist to re-exec a tool with mise's environment, and outside an
-# activated session they fail with "mise ERROR". A real binary further along
-# PATH works from anywhere, so prefer one when it is there.
+# mise puts its command wrappers and shims at the front of Omarchy's PATH. Those
+# exist to re-exec a tool with mise's environment, and outside an activated
+# session they fail with "mise ERROR". A real binary further along PATH works
+# from anywhere, so prefer one when it is there.
 is_mise_wrapper() {
   case $1 in
     */mise/command-wrappers/bin/* | */mise/shims/*) return 0 ;;
@@ -179,21 +179,19 @@ if [[ -n $TAILCAT_ARGS ]]; then
 fi
 command_line+=("${passthrough[@]}")
 
-# Describe the run for the QR card, using the binary name the user typed
-# rather than the absolute path the wrapper resolved.
+# Describe the run for the QR card, using the binary name the user typed rather
+# than the absolute path the wrapper resolved.
 describe_command() {
   local part text=""
   for part in "${command_line[@]}"; do
-    # Trim the absolute path back to the binary name the user typed.
     [[ $part == "$bin" ]] && part=${tailcat_bin:-$part}
     text+="${text:+ }$part"
   done
   printf '%s' "$text"
 }
 
-command_text=$(describe_command)
-# The helper puts it on the card; the watcher spawns the helper.
-export TAILCAT_COMMAND_TEXT=$command_text
+TAILCAT_COMMAND_TEXT=$(describe_command)
+export TAILCAT_COMMAND_TEXT
 
 show_qr() {
   local address=$1
@@ -209,42 +207,20 @@ show_qr() {
   run_helper "$address" >&2
 }
 
+# The bar app reads this file for one thing: the address to render. Whether a
+# session is up is systemd's answer (`systemctl --user is-active`), so nothing
+# written here has to prove that this process is still alive.
+record_session() {
+  mkdir -p "$state_dir" 2>/dev/null || return 0
+  printf '%s\n' "$1" >"$session_file" 2>/dev/null || true
+}
+
 # tailcat's address line looks like:
 #   # 🐈 Server listening with new address: tc...
 #   # 🐈 Server listening with saved key "default": tc...
-# Match the address itself rather than the wording, which the Rust port and
-# the Go reference share but may reflow.
-# The bar icon treats this file as "a session is listening", so it carries the
-# moment it was written: a wrapper that is killed outright (SIGKILL, a shell
-# reload, a crashed terminal) never gets to remove it, and a file with no clock
-# would leave the icon lit forever. address, pid, epoch seconds, command.
-record_session() {
-  mkdir -p "$state_dir" 2>/dev/null || return 0
-  printf '%s\t%s\t%s\t%s\n' "$1" "$$" "$(date +%s)" "$TAILCAT_COMMAND_TEXT" >"$session_file" 2>/dev/null || true
-}
-
-# Which shell owns the session. Subshells inherit the EXIT trap below, and a
-# watcher that reaches the end of its pipe would otherwise tear down the
-# session its parent is still running.
-main_shell=$BASHPID
-
-# A live session prints nothing while it waits, so the timestamp has to be
-# refreshed on a clock rather than on output. Five seconds keeps the icon
-# honest without writing constantly. It reads the address back out of the file
-# instead of taking it as an argument: this runs in a subshell, which would
-# otherwise keep the empty value it was started with.
-heartbeat() {
-  local address
-  while sleep 5; do
-    kill -0 "$main_shell" 2>/dev/null || exit 0
-    [[ -f $session_file ]] || continue
-    address=$(cut -f1 "$session_file" 2>/dev/null)
-    [[ -n $address ]] && record_session "$address"
-  done
-}
-
+# Match the address itself rather than the wording, which the Rust port and the
+# Go reference share but may reflow.
 seen_addresses=()
-heartbeat_pid=""
 watch_errors() {
   local line address known
   while IFS= read -r line; do
@@ -270,22 +246,32 @@ fi
 
 pid=""
 watcher=""
+# Which shell owns this session. The watcher is a subshell and inherits the EXIT
+# trap; when its pipe closes it would otherwise tear down the session its parent
+# is still running.
+main_shell=$BASHPID
+
 # Invoked by the traps below, which shellcheck does not follow.
 # shellcheck disable=SC2329
 cleanup() {
-  [[ -n $watcher ]] && kill "$watcher" 2>/dev/null
-  [[ -n $pid ]] && kill "$pid" 2>/dev/null
-  wait 2>/dev/null
-  rm -rf "$tmpdir"
-  # The icon should stop claiming a live session once this wrapper is done.
+  [[ $BASHPID == "$main_shell" ]] || return 0
+  trap - EXIT INT TERM HUP QUIT
+  # First, so nothing below can leave an address for a session that is gone.
   [[ -n ${session_file:-} ]] && rm -f "$session_file"
+  # SIGKILL, not SIGTERM: a tailcat that starts draining would keep the caller
+  # waiting for half a minute, and Stop has to mean stop.
+  [[ -n $pid ]] && kill -KILL "$pid" 2>/dev/null
+  [[ -n $watcher ]] && kill "$watcher" 2>/dev/null
+  # No bare `wait`: it would block on the very child we just tried to kill.
+  rm -rf "$tmpdir"
+  return 0
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 # Closing the terminal is the common way to end a session, and bash runs no trap
-# for a signal it does not handle: without these the session file (and the lit
-# icon) would outlive the process.
+# for a signal it does not handle: without these the address file would outlive
+# the process.
 trap 'exit 129' HUP
 trap 'exit 131' QUIT
 
@@ -295,15 +281,10 @@ trap 'exit 131' QUIT
 pid=$!
 watch_errors <"$fifo" &
 watcher=$!
-heartbeat &
-# Read in cleanup, which shellcheck treats as unreachable: only trap calls it.
-# shellcheck disable=SC2034
-heartbeat_pid=$!
 
 # Not `wait "$pid"`: a trapped signal does not necessarily interrupt a wait on
-# one child, and tailcat can spend half a minute draining before it exits, which
-# makes Stop look broken. A foreground sleep is interrupted at once, so the trap
-# runs and cleanup kills the child outright.
+# one child, so a TERM could sit unhandled until tailcat decided to exit. A
+# foreground sleep is interrupted at once, which runs the trap above.
 while kill -0 "$pid" 2>/dev/null; do
   sleep 0.2
 done

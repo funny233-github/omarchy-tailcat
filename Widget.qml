@@ -57,22 +57,35 @@ BarWidget {
   property string error: ""
   property bool copied: false
 
-  readonly property bool showingQr: qrSize > 0
-  // A stale address file must never look like a live session: systemd decides
-  // whether anything is listening, the file only says which address it is.
-  readonly property string liveAddress: serviceActive ? address : ""
-  readonly property bool sessionLive: liveAddress !== ""
+  // One state, derived from the two facts. Everything the popup shows is a
+  // projection of this: no third boolean to drift, no per-widget bookkeeping.
+  //
+  //   idle      the unit is down (and nothing failed)
+  //   failed    the unit is down because something said why
+  //   starting  the unit is up, the address has not arrived yet
+  //   ready     the unit is up and there is an address to show
+  readonly property string state: !serviceActive
+    ? (error !== "" ? "failed" : "idle")
+    : (address !== "" ? "ready" : "starting")
+
+  readonly property bool showingQr: state === "ready" && qrSize > 0
+  // An address file left behind by a stopped unit must never look live:
+  // systemd decides whether anything is listening, the file only says which
+  // address it is.
+  readonly property string liveAddress: state === "ready" ? address : ""
+  readonly property bool sessionLive: state === "ready"
 
   readonly property color foreground: Model.barValue(bar, "foreground", Commons.Color.foreground)
   readonly property color dimForeground: Qt.darker(foreground, 1.55)
   readonly property color urgent: Model.barValue(bar, "urgent", Commons.Color.urgent)
   readonly property string fontFamily: Model.barValue(bar, "fontFamily", Style.fontFamily)
 
-  readonly property string statusText: error !== ""
-    ? strings.t("widget.statusFailed")
-    : (serviceActive
-      ? (showingQr ? strings.t("widget.statusListening") : strings.t("widget.statusStarting"))
-      : strings.t("widget.statusIdle"))
+  readonly property string statusText: {
+    if (root.state === "failed") return strings.t("widget.statusFailed")
+    if (root.state === "ready") return strings.t("widget.statusListening")
+    if (root.state === "starting") return strings.t("widget.statusStarting")
+    return strings.t("widget.statusIdle")
+  }
 
   Commons.Translations {
     id: strings
@@ -86,7 +99,8 @@ BarWidget {
   // One line per event, because the popup shows a derivation and a toggle that
   // does nothing has to be readable from the journal alone.
   function snapshot() {
-    return "active=" + root.serviceActive
+    return "state=" + root.state
+      + " active=" + root.serviceActive
       + " pending=" + root.actionPending
       + " address=" + (root.address === "" ? "-" : root.address)
       + " qr=" + (root.qrAddress === "" ? "-" : root.qrAddress)
@@ -199,6 +213,9 @@ BarWidget {
       if (!active) {
         root.address = ""
         syncQr()
+      } else if (root.error !== "") {
+        // The unit is up: whatever the last attempt complained about is stale.
+        root.error = ""
       }
     }
   }
@@ -230,6 +247,7 @@ BarWidget {
     var parsed = Model.parseMatrix(raw)
     qrRows = parsed.rows
     qrSize = parsed.size
+    if (parsed.size > 0 && root.error === strings.t("widget.qrFailed")) root.error = ""
     console.log("[tailcat] matrix " + parsed.size + "x" + parsed.rows.length
       + " modules=" + (parsed.size * parsed.size))
     if (parsed.size === 0) error = strings.t("widget.qrFailed")
@@ -261,6 +279,8 @@ BarWidget {
     id: actionProc
     command: []
     stderr: StdioCollector { waitForEnd: true }
+    // Covers a spawn that never produced an exit event.
+    onRunningChanged: if (!running) root.actionPending = false
     onExited: function(exitCode) {
       root.actionPending = false
       if (exitCode !== 0) {
@@ -285,9 +305,9 @@ BarWidget {
     onTriggered: root.copied = false
   }
 
-  // One read per tick. FileView's watchChanges only follows a file that
-  // existed when the view was created, which is exactly not the case after a
-  // stop: the wrapper deletes it and the next run creates a new one.
+  // One read per tick, rather than a watcher: the wrapper deletes this file on
+  // stop and the next run creates a new one, and a watch registered on a file
+  // that no longer exists never reports the replacement.
   Process {
     id: addressProc
     command: ["/bin/cat", root.stateFile]
