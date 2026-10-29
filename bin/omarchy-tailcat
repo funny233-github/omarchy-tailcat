@@ -300,9 +300,15 @@ heartbeat &
 # shellcheck disable=SC2034
 heartbeat_pid=$!
 
+# Not `wait "$pid"`: a trapped signal does not necessarily interrupt a wait on
+# one child, and tailcat can spend half a minute draining before it exits, which
+# makes Stop look broken. A foreground sleep is interrupted at once, so the trap
+# runs and cleanup kills the child outright.
+while kill -0 "$pid" 2>/dev/null; do
+  sleep 0.2
+done
 status=0
-wait "$pid" || status=$?
-wait "$watcher" 2>/dev/null
+wait "$pid" 2>/dev/null || status=$?
 watcher=""
 pid=""
 exit "$status"
