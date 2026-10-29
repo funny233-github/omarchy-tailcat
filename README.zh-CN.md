@@ -173,6 +173,54 @@ o.bind("SUPER + SHIFT + Q", "Tailcat QR", "omarchy-tailcat-qr")
 浮层只从 payload 里拿地址，不执行任何命令；`command` 字段仅用于显示是哪条命令
 在监听。
 
+## 通过 tailcat 登录这台机器
+
+默认参数里的 `serve 20` 是把 TCP 20 端口通过隧道暴露出来，**不是** SSH 入口。
+要拿到 shell，按可信程度从高到低有两种：
+
+| 服务端 | 客户端 | 谁在把关 |
+|---|---|---|
+| `serve --allow=nodekey:… 22` | `tailcat ssh tcADDRESS` | OpenSSH 自己的认证（密钥、`AllowUsers`、`sshd_config`），再加 tailcat 的 WireGuard 白名单 |
+| `serve --allow=nodekey:… no-auth-ssh` | `tailcat ssh tcADDRESS` | 只有 tailcat 的 WireGuard 白名单：在白名单里的人直接拿到你的 shell，不需要密码或密钥 |
+
+一次性准备：
+
+```bash
+# 本机：存一个身份，地址就能跨重启保持稳定，二维码扫一次以后还能用
+tailcat genkey --key=default --fixed-region
+sudo systemctl enable --now sshd          # 只有走系统 sshd 时才需要
+
+# 客户端：它自己的身份，会打印出 nodekey:…
+tailcat genkey --client --key=client-default
+```
+
+把客户端的 `nodekey:…` 填进面板参数，然后点启动：
+
+```bash
+omarchy bar set local.tailcat args "serve --allow=nodekey:<客户端公钥> 22"
+```
+
+弹窗里显示的地址从此是固定的，扫一次就行。客户端连：
+
+```bash
+tailcat ssh tcADDRESS                     # tailcat 调系统 ssh
+# 如果端口对不上：
+tailcat forward tcADDRESS 2222:22
+ssh -p 2222 127.0.0.1
+```
+
+务必注意：
+
+- **没有 `--allow` 时，地址本身就是凭证。** 谁看到地址谁就进得去，投屏、日志、
+  截图都算。shell 服务一定要配白名单。
+- `no-auth-ssh` 以你的用户身份运行，能访问整个文件系统，还自带 SFTP。既然 sshd
+  已经按你的习惯配好了，优先用 `serve 22`。
+- 即使有白名单，也建议 sshd 关掉密码登录（`PasswordAuthentication no`）：白名单决定
+  「谁能连到这个端口」，sshd 决定「谁能登进来」，两层各管一段。
+- 保存的身份在 `~/.config/tailcat/keys/` 里，按私钥对待。
+- 不要把地址公开（DNS `TXT`、聊天记录之类）。它是纯 bearer 凭证，而且这软件还是
+  实验性质。
+
 ## 排错
 
 **弹窗里显示 `mise ERROR …`。** Omarchy 把 mise 的 command wrappers 放在 PATH

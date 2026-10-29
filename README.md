@@ -190,6 +190,57 @@ o.bind("SUPER + SHIFT + Q", "Tailcat QR", "omarchy-tailcat-qr")
 The overlay receives the address in its payload; it never runs a command, and
 the `command` field is only displayed.
 
+## Reaching this machine over SSH
+
+`serve 20` in the default argument field serves TCP port 20 through the tunnel;
+it is not an SSH entry point. Two ways to get a shell, in order of what to
+trust:
+
+| Server side | Client side | What guards the door |
+|---|---|---|
+| `serve --allow=nodekey:… 22` | `tailcat ssh tcADDRESS` | OpenSSH's own authentication (keys, `AllowUsers`, `sshd_config`), plus tailcat's WireGuard allowlist |
+| `serve --allow=nodekey:… no-auth-ssh` | `tailcat ssh tcADDRESS` | tailcat's WireGuard allowlist only: anyone on it gets a shell as you, with no password or key |
+
+Setup, once:
+
+```bash
+# On this machine: a saved identity, so the address survives restarts and the
+# QR can be kept for later.
+tailcat genkey --key=default --fixed-region
+sudo systemctl enable --now sshd          # only for the system-sshd route
+
+# On the client: its own identity, printed as nodekey:…
+tailcat genkey --client --key=client-default
+```
+
+Then put the client's `nodekey:…` into the bar app's arguments and press Start:
+
+```bash
+omarchy bar set local.tailcat args "serve --allow=nodekey:<client-public-key> 22"
+```
+
+The address the popup shows is now stable — scan it once. From the client:
+
+```bash
+tailcat ssh tcADDRESS                     # system ssh via tailcat
+# or, if that port is not the one being served:
+tailcat forward tcADDRESS 2222:22
+ssh -p 2222 127.0.0.1
+```
+
+Keep in mind:
+
+- **Without `--allow`, the address alone is the credential.** Anyone who reads
+  it off a screen or a log gets in. Always pair a shell service with an
+  allowlist.
+- `no-auth-ssh` runs as your user with your whole filesystem, and ships SFTP
+  with it. Prefer `serve 22` when sshd is already configured the way you like.
+- Key-only sshd (`PasswordAuthentication no`) is still worth it: the allowlist
+  decides who can reach the port, sshd still decides who gets in.
+- The saved identity lives in `~/.config/tailcat/keys/`; keep it private.
+- Do not publish the address (a DNS `TXT` record, a chat message). It is a
+  bearer capability, and this software is experimental.
+
 ## Troubleshooting
 
 **The popup says `mise ERROR …`.** Omarchy puts mise's command wrappers at the
